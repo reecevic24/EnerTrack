@@ -184,7 +184,8 @@ test('facility usage trend compares selected facility bills with its current est
                 facilityId: 'Library + Science Block',
                 historicalData: [
                     { month: '2026-10', kwh: 125 },
-                    { month: '2026-09', kwh: 80 }
+                    { month: '2026-09', kwh: 80 },
+                    { month: '2025-09', kwh: 60 }
                 ],
                 inventory: [{ watts: 100, qty: 1, hours: 10 }]
             },
@@ -217,9 +218,13 @@ test('facility usage trend compares selected facility bills with its current est
 
     assert.deepEqual(options.map(option => option.value), ['', 'Library + Science Block']);
     assert.equal(chartConfig.type, 'line');
-    assert.deepEqual(Array.from(chartConfig.data.labels), ['2026-09', '2026-10', 'Current estimate']);
-    assert.deepEqual(Array.from(chartConfig.data.datasets[0].data), [100, 125, null]);
-    assert.deepEqual(Array.from(chartConfig.data.datasets[1].data), [null, null, 60]);
+    assert.deepEqual(Array.from(chartConfig.data.labels), [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ]);
+    assert.deepEqual(Array.from(chartConfig.data.datasets[0].data), [
+        null, null, null, null, null, null, null, null, 80, 125, null, null
+    ]);
+    assert.deepEqual(Array.from(chartConfig.data.datasets[1].data), Array(12).fill(60));
 });
 
 test('audit entry offers facility selection and creation alongside the facility trend chart', () => {

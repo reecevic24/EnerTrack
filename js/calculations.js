@@ -212,10 +212,19 @@ function updateUniversityTrendChart() {
         currentKwh += calculateInventoryTotals(items, 1, 0).monthlyKwh;
     });
 
-    const months = Array.from(historicalByMonth.keys()).sort();
-    const labels = [...months, 'Current estimate'];
-    const historicalValues = months.map(month => historicalByMonth.get(month)).concat(null);
-    const currentValues = months.map(() => null).concat(currentKwh);
+    const labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthlyTotals = Array.from({ length: 12 }, () => ({ kwh: 0, count: 0 }));
+    historicalByMonth.forEach((kwh, month) => {
+        const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+        if (!match) return;
+        const monthlyTotal = monthlyTotals[Number(match[2]) - 1];
+        monthlyTotal.kwh += kwh;
+        monthlyTotal.count += 1;
+    });
+    const historicalValues = monthlyTotals.map(month =>
+        month.count ? month.kwh / month.count : null
+    );
+    const currentValues = labels.map(() => currentKwh);
     universityTrendChartInstance = new Chart(canvas.getContext('2d'), {
         type: 'line',
         data: {
@@ -234,8 +243,7 @@ function updateUniversityTrendChart() {
                     data: currentValues,
                     borderColor: '#ffbb00',
                     backgroundColor: '#ffbb00',
-                    pointRadius: 6,
-                    showLine: false
+                    pointRadius: 0
                 }
             ]
         },
