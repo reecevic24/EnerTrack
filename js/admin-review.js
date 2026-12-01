@@ -282,12 +282,6 @@ function renderAdminReviewQueue() {
         metadata.appendChild(createReviewInput('Energy sources', submission.facilityInfo.energySources, 'text', 'energySources'));
         metadata.appendChild(createReviewInput('Audit date', submission.facilityInfo.auditDate, 'date', 'auditDate'));
         metadata.appendChild(createReviewInput(
-            'Historical bills (one month,kWh,KES bill per line)',
-            (submission.historicalData || []).map(entry => `${entry.month},${entry.kwh},${entry.cost}`).join('\n'),
-            'textarea',
-            'historicalData'
-        ));
-        metadata.appendChild(createReviewInput(
             'Energy-saving recommendations (one per line)',
             (submission.recommendations || []).join('\n'),
             'textarea',

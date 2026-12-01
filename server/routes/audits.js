@@ -405,17 +405,134 @@ router.get('/facilities', async (req, res, next) => {
         const result = await pool.query(
             `SELECT f.id,
                     f.display_name AS name,
+                    f.meter_account_number AS "meterAccountNumber",
                     f.sort_order,
+                    f.is_user_created AS "isUserCreated",
                     EXISTS (
                         SELECT 1 FROM audits a
                         WHERE a.facility_id = f.id
                           AND a.status <> 'draft'
                     ) AS "isSubmitted"
              FROM facilities f
-             WHERE f.is_user_created = true
              ORDER BY f.sort_order, f.display_name`
         );
         res.json({ facilities: result.rows });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.patch('/facilities/:facilityId/meter-account', requireAuditor, async (req, res, next) => {
+    const schema = z.object({
+        meterAccountNumber: z.string().trim().max(120)
+    });
+    try {
+        const facilityId = String(req.params.facilityId || '').trim();
+        if (!facilityId) return res.status(400).json({ error: 'Facility identifier is required.' });
+        const { meterAccountNumber } = schema.parse(req.body);
+        const result = await pool.query(
+            `UPDATE facilities
+             SET meter_account_number = $2
+             WHERE id = $1
+             RETURNING id, display_name AS name, meter_account_number AS "meterAccountNumber", sort_order`,
+            [facilityId, meterAccountNumber]
+        );
+        if (!result.rowCount) return res.status(404).json({ error: 'Facility not found.' });
+        res.json({ facility: result.rows[0] });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/meter-history', async (req, res, next) => {
+    try {
+        const [meters, readings] = await Promise.all([
+            pool.query(
+                `SELECT lower(trim(meter_account_number)) AS "meterAccountNumber",
+                        min(trim(meter_account_number)) AS label
+                 FROM facilities
+                 WHERE trim(meter_account_number) <> ''
+                 GROUP BY lower(trim(meter_account_number))
+                 ORDER BY label`
+            ),
+            pool.query(
+                `SELECT meter_account_number AS "meterAccountNumber",
+                        to_char(billing_month, 'YYYY-MM') AS month,
+                        consumption_kwh AS kwh,
+                        bill_amount AS cost
+                 FROM meter_monthly_readings
+                 ORDER BY billing_month, meter_account_number`
+            )
+        ]);
+        res.json({
+            meters: meters.rows,
+            readings: readings.rows.map(row => ({
+                ...row,
+                kwh: Number(row.kwh),
+                cost: Number(row.cost)
+            }))
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.post('/meter-history', requireAuditor, async (req, res, next) => {
+    const schema = z.object({
+        meterAccountNumber: z.string().trim().min(1).max(120),
+        month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+        kwh: z.number().nonnegative().max(1000000000),
+        cost: z.number().nonnegative().max(100000000000)
+    });
+    try {
+        const entry = schema.parse(req.body);
+        const meterAccountNumber = entry.meterAccountNumber.toLocaleLowerCase();
+        const assignedMeter = await pool.query(
+            `SELECT 1 FROM facilities
+             WHERE lower(trim(meter_account_number)) = $1
+             LIMIT 1`,
+            [meterAccountNumber]
+        );
+        if (!assignedMeter.rowCount) {
+            return res.status(400).json({ error: 'Select a meter/account number assigned to a facility.' });
+        }
+        const result = await pool.query(
+            `INSERT INTO meter_monthly_readings
+                (meter_account_number, billing_month, consumption_kwh, bill_amount, updated_by)
+             VALUES ($1, ($2 || '-01')::date, $3, $4, $5)
+             ON CONFLICT (meter_account_number, billing_month) DO UPDATE SET
+                consumption_kwh = EXCLUDED.consumption_kwh,
+                bill_amount = EXCLUDED.bill_amount,
+                updated_by = EXCLUDED.updated_by,
+                updated_at = now()
+             RETURNING meter_account_number AS "meterAccountNumber",
+                       to_char(billing_month, 'YYYY-MM') AS month,
+                       consumption_kwh AS kwh,
+                       bill_amount AS cost`,
+            [meterAccountNumber, entry.month, entry.kwh, entry.cost, req.session.user.id]
+        );
+        const row = result.rows[0];
+        res.json({
+            reading: { ...row, kwh: Number(row.kwh), cost: Number(row.cost) }
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.delete('/meter-history/:meterAccountNumber/:month', requireAuditor, async (req, res, next) => {
+    const meterSchema = z.string().trim().min(1).max(120);
+    const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+    try {
+        const meterAccountNumber = meterSchema.parse(req.params.meterAccountNumber).toLocaleLowerCase();
+        const month = monthSchema.parse(req.params.month);
+        const result = await pool.query(
+            `DELETE FROM meter_monthly_readings
+             WHERE meter_account_number = $1 AND billing_month = ($2 || '-01')::date`,
+            [meterAccountNumber, month]
+        );
+        if (!result.rowCount) return res.status(404).json({ error: 'Meter reading not found.' });
+        res.sendStatus(204);
     } catch (error) {
         next(error);
     }
@@ -439,7 +556,7 @@ router.post('/facilities', requireAuditor, async (req, res, next) => {
                 `UPDATE facilities
                  SET is_user_created = true
                  WHERE id = $1
-                 RETURNING id, display_name AS name, sort_order`,
+                 RETURNING id, display_name AS name, meter_account_number AS "meterAccountNumber", sort_order`,
                 [existing.rows[0].id]
             );
             const submitted = await pool.query(
@@ -452,8 +569,8 @@ router.post('/facilities', requireAuditor, async (req, res, next) => {
         }
         const result = await pool.query(
             `INSERT INTO facilities (id, display_name, sort_order, is_user_created)
-             VALUES ($1, $1, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM facilities), true)
-             RETURNING id, display_name AS name, sort_order`,
+            VALUES ($1, $1, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM facilities), true)
+            RETURNING id, display_name AS name, meter_account_number AS "meterAccountNumber", sort_order`,
             [name]
         );
         res.status(201).json({ facility: { ...result.rows[0], isSubmitted: false } });
@@ -517,7 +634,7 @@ router.patch('/facilities/:facilityId', requireAuditor, async (req, res, next) =
             `UPDATE facilities
              SET id = $1, display_name = $1
              WHERE id = $2
-             RETURNING id, display_name AS name, sort_order`,
+            RETURNING id, display_name AS name, meter_account_number AS "meterAccountNumber", sort_order`,
             [name, currentId]
         );
         if (name !== currentId) {

@@ -65,6 +65,7 @@ async function loginUser(user) {
         await loadUserData();
         await loadAuditorComments();
         await loadSharedSubmissions();
+        await loadMeterHistory();
         await loadAccountManagementState();
         await loadPersonalDashboard();
         if (typeof setFacilityReadOnly === 'function') setFacilityReadOnly();
@@ -93,8 +94,11 @@ async function handleLogout() {
     selectedAdminAuditId = '';
     if (Array.isArray(facilityNames)) facilityNames.length = 0;
     if (typeof facilityCatalog !== 'undefined' && Array.isArray(facilityCatalog)) facilityCatalog.length = 0;
+    if (typeof meterHistoryMeters !== 'undefined') meterHistoryMeters = [];
+    if (typeof meterHistoryReadings !== 'undefined') meterHistoryReadings = [];
     if (typeof cancelEditFacility === 'function') cancelEditFacility();
     if (typeof initializeFacilitySelector === 'function') initializeFacilitySelector();
+    if (typeof refreshMeterAccountSelectors === 'function') refreshMeterAccountSelectors();
     if (typeof setFacilityReadOnly === 'function') setFacilityReadOnly();
     equipmentDetails = { actual: [], recommended: [] };
     renderEquipmentDetails();

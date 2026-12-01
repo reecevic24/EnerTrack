@@ -123,9 +123,7 @@ async function persistSubmittedAuditEvidence(record, evidence, revision) {
         submission.version = record.version;
     }
     if (getCurrentAudit(false) === record) {
-        historicalData = record.historicalData;
         auditPhotos = record.photos;
-        renderHistoricalData(historicalData);
         renderAuditPhotos(auditPhotos);
         updateUniversitySummary();
     }

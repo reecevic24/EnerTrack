@@ -158,9 +158,6 @@ function clearAuditEntryFields() {
         'wattage',
         'availableNumber',
         'operatingHours',
-        'historyMonth',
-        'historyKwh',
-        'historyCost',
         'auditPhotos'
     ].forEach(id => {
         const input = document.getElementById(id);

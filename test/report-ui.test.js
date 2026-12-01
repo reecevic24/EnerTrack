@@ -146,7 +146,7 @@ test('report page provides a facility selector and a print-facility selector', (
     assert.match(html, /id="printHeaderUserLabel">Auditor/);
 });
 
-test('facility usage trend compares selected facility bills with its current estimate', () => {
+test('meter usage trend combines approved facilities assigned to the same meter', () => {
     const options = [];
     const selector = {
         _value: '',
@@ -172,34 +172,37 @@ test('facility usage trend compares selected facility bills with its current est
     const context = {
         document: {
             getElementById(id) {
-                if (id === 'universityTrendFacilitySelector') return selector;
+                if (id === 'universityTrendMeterSelector') return selector;
                 if (id === 'universityTrendChart') return canvas;
                 return null;
             },
             createElement: () => ({})
         },
+        facilityCatalog: [
+            { id: 'Library', name: 'Library', meterAccountNumber: 'MTR-001' },
+            { id: 'Science Block', name: 'Science Block', meterAccountNumber: 'mtr-001' },
+            { id: 'Unmetered Facility', name: 'Unmetered Facility', meterAccountNumber: '' }
+        ],
+        meterHistoryReadings: [
+            { meterAccountNumber: 'mtr-001', month: '2026-10', kwh: 125 },
+            { meterAccountNumber: 'mtr-001', month: '2026-09', kwh: 80 },
+            { meterAccountNumber: 'mtr-001', month: '2025-09', kwh: 60 }
+        ],
         sharedSubmissions: [
             {
                 status: 'approved',
-                facilityId: 'Library + Science Block',
-                historicalData: [
-                    { month: '2026-10', kwh: 125 },
-                    { month: '2026-09', kwh: 80 },
-                    { month: '2025-09', kwh: 60 }
-                ],
+                facilityId: 'Library',
                 inventory: [{ watts: 100, qty: 1, hours: 10 }]
             },
             {
                 status: 'approved',
-                facilityId: 'Library + Science Block',
-                historicalData: [{ month: '2026-09', kwh: 20 }],
-                inventory: [{ watts: 100, qty: 1, hours: 10 }]
+                facilityId: 'Science Block',
+                inventory: [{ watts: 50, qty: 1, hours: 8 }]
             },
             {
                 status: 'pending',
-                facilityId: 'Unapproved facility',
-                historicalData: [],
-                inventory: []
+                facilityId: 'Unmetered Facility',
+                inventory: [{ watts: 1000, qty: 1, hours: 10 }]
             }
         ],
         universityTrendChartInstance: null,
@@ -216,15 +219,15 @@ test('facility usage trend compares selected facility bills with its current est
 
     context.updateUniversityTrendChart();
 
-    assert.deepEqual(options.map(option => option.value), ['', 'Library + Science Block']);
+    assert.deepEqual(options.map(option => option.value), ['', 'mtr-001']);
     assert.equal(chartConfig.type, 'line');
     assert.deepEqual(Array.from(chartConfig.data.labels), [
         'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
     ]);
     assert.deepEqual(Array.from(chartConfig.data.datasets[0].data), [
-        null, null, null, null, null, null, null, null, 80, 125, null, null
+        null, null, null, null, null, null, null, null, 70, 125, null, null
     ]);
-    assert.deepEqual(Array.from(chartConfig.data.datasets[1].data), Array(12).fill(60));
+    assert.deepEqual(Array.from(chartConfig.data.datasets[1].data), Array(12).fill(42));
 });
 
 test('university consumption follows approved audits and their saved facility rates', () => {
@@ -277,7 +280,9 @@ test('audit entry offers facility selection and creation alongside the facility 
     assert.match(html, /<label for="auditorFacilitySelector">Select facility<\/label>/);
     assert.match(html, /id="newFacilityNameInput" maxlength="120"/);
     assert.match(html, /onclick="saveNewFacility\(\)">Save facility and continue/);
-    assert.match(html, /id="universityTrendFacilitySelector"/);
+    assert.match(html, /id="universityTrendMeterSelector"/);
+    assert.match(html, /id="historicalMeterSelector"/);
+    assert.match(html, /id="facilityMeterAccountNumber"/);
     assert.match(html, /id="universityTrendChart"/);
 });
 

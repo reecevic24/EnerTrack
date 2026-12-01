@@ -491,7 +491,7 @@ function resetTransientFacilityEntryInputs() {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     const auditForm = document.getElementById('auditForm');
     if (auditForm && typeof auditForm.reset === 'function') auditForm.reset();
-    ['historyMonth', 'historyKwh', 'historyCost', 'auditPhotos'].forEach(id => {
+    ['auditPhotos'].forEach(id => {
         const element = document.getElementById(id);
         if (element) element.value = '';
     });
@@ -626,6 +626,8 @@ async function saveEditedFacility() {
             const entry = {
                 id: facility.id || savedName,
                 name: savedName,
+                meterAccountNumber: facility.meterAccountNumber || '',
+                isUserCreated: facility.isUserCreated !== false,
                 sort_order: facility.sort_order ?? 0,
                 isSubmitted: Boolean(facility.isSubmitted)
             };
@@ -765,6 +767,7 @@ async function saveNewFacility() {
             facilityCatalog.push({
                 id: facility.id || facility.name,
                 name: facility.name,
+                meterAccountNumber: facility.meterAccountNumber || '',
                 sort_order: facility.sort_order ?? 0,
                 isSubmitted: Boolean(facility.isSubmitted)
             });
@@ -910,7 +913,6 @@ function saveFacilityDetails() {
         const record = getCurrentAudit();
         if (record) {
             record.facilityInfo = { ...facilityInfo };
-            record.historicalData = historicalData;
             record.photos = auditPhotos;
             record.report = '';
             record.reportGeneratedAt = '';
@@ -921,6 +923,37 @@ function saveFacilityDetails() {
     updateFacilityLabels();
     updateAuditReportDisplay();
     updateSubmissionStatus();
+}
+
+async function saveFacilityMeterAccountNumber() {
+    if (isAdministrator() || !selectedFacility) return;
+    const input = document.getElementById('facilityMeterAccountNumber');
+    const button = document.getElementById('saveFacilityMeterAccountNumberButton');
+    const meterAccountNumber = input.value.trim();
+    if (meterAccountNumber.length > 120) {
+        alert('Meter/account numbers must be 120 characters or fewer.');
+        return;
+    }
+    if (button) button.disabled = true;
+    try {
+        const { facility } = await apiRequest(
+            `/api/facilities/${encodeURIComponent(selectedFacility)}/meter-account`,
+            { method: 'PATCH', body: JSON.stringify({ meterAccountNumber }) }
+        );
+        if (!facility || typeof facility.meterAccountNumber !== 'string') {
+            throw new Error('The saved meter/account number was not returned by the server.');
+        }
+        const catalogEntry = facilityCatalog.find(entry =>
+            String(entry.name).toLocaleLowerCase() === selectedFacility.toLocaleLowerCase()
+        );
+        if (catalogEntry) catalogEntry.meterAccountNumber = facility.meterAccountNumber;
+        input.value = facility.meterAccountNumber;
+        refreshMeterAccountSelectors();
+    } catch (error) {
+        reportApiError(error);
+    } finally {
+        if (button) button.disabled = false;
+    }
 }
 
 function loadActiveAudit() {
@@ -934,6 +967,10 @@ function loadActiveAudit() {
     historicalData = record && Array.isArray(record.historicalData) ? record.historicalData : [];
     auditPhotos = record && Array.isArray(record.photos) ? record.photos : [];
     document.getElementById('facilityLocation').value = facilityInfo.facilityLocation || '';
+    document.getElementById('facilityMeterAccountNumber').value =
+        (facilityCatalog.find(entry =>
+            String(entry.name).toLocaleLowerCase() === String(selectedFacility).toLocaleLowerCase()
+        ) || {}).meterAccountNumber || '';
     document.getElementById('authorName').value = facilityInfo.authorName || '';
     document.getElementById('energySources').value = facilityInfo.energySources || '';
     document.getElementById('auditDate').value = facilityInfo.auditDate;
@@ -942,7 +979,6 @@ function loadActiveAudit() {
         : createDefaultEnergySettings();
     document.getElementById('tariffRate').value = energySettings.tariffRate;
     document.getElementById('emissionFactor').value = energySettings.emissionFactor;
-    renderHistoricalData(historicalData);
     renderAuditPhotos(auditPhotos);
     renderAdminCalculationResults();
     setFacilityReadOnly();
@@ -997,8 +1033,8 @@ function setFacilityReadOnly() {
             } else if (catalogLocked || auditLocked) {
                 lockHint.hidden = false;
                 lockHint.textContent = activeRecord && activeRecord.status === 'approved'
-                    ? 'Approved — facility details are locked; you can add new historical bill months and site photos.'
-                    : 'Submitted for approval — facility details are locked; historical data and site photos can still be updated.';
+                    ? 'Approved — audit details are locked; meter/account assignment and site photos can still be updated.'
+                    : 'Submitted for approval — audit details are locked; meter/account assignment and site photos can still be updated.';
             } else {
                 lockHint.hidden = false;
                 lockHint.textContent = 'Not submitted yet — you can edit or delete this facility before submission.';
@@ -1022,18 +1058,23 @@ function setFacilityReadOnly() {
             control === auditorSelector ||
             control === editFacilityButton ||
             control === deleteFacilityButton ||
+            control.id === 'facilityMeterAccountNumber' ||
+            control.id === 'saveFacilityMeterAccountNumberButton' ||
             (newEntry && newEntry.contains(control)) ||
             (editEntry && editEntry.contains(control));
         if (isSelectorOrManageControl) return;
         control.disabled = disableAuditorEntry;
     });
+    const meterAccountInput = document.getElementById('facilityMeterAccountNumber');
+    if (meterAccountInput) meterAccountInput.disabled = adminView || !hasFacility;
+    const meterAccountSaveButton = document.getElementById('saveFacilityMeterAccountNumberButton');
+    if (meterAccountSaveButton) meterAccountSaveButton.disabled = adminView || !hasFacility;
     if (evidenceOnlyEditable) {
-        ['historyMonth', 'historyKwh', 'historyCost', 'addHistoricalEntryButton', 'auditPhotos']
-            .forEach(id => {
-                const control = document.getElementById(id);
-                if (control) control.disabled = false;
-            });
-        page.querySelectorAll('#historyBody button, #auditPhotoGallery button').forEach(button => {
+        ['auditPhotos'].forEach(id => {
+            const control = document.getElementById(id);
+            if (control) control.disabled = false;
+        });
+        page.querySelectorAll('#auditPhotoGallery button').forEach(button => {
             button.disabled = false;
         });
     }
@@ -1048,9 +1089,6 @@ function setFacilityReadOnly() {
     document.getElementById('auditPhotoUpload').hidden =
         adminView || (disableAuditorEntry && !evidenceOnlyEditable);
     document.getElementById('auditSubmissionPanel').hidden = false;
-    document.getElementById('historyActionHeader').hidden =
-        adminView || (disableAuditorEntry && !evidenceOnlyEditable) ||
-        (evidenceOnlyEditable && isApprovedAuditEvidenceAppendOnly(activeRecord));
     const hostelSaveButton = document.querySelector('#hostelNameGroup button');
     if (hostelSaveButton) hostelSaveButton.hidden = adminView || disableAuditorEntry;
     document.getElementById('equipmentSubmitButton').textContent = adminView
@@ -1118,11 +1156,13 @@ async function loadFacilityCatalog() {
             .map(facility => ({
                 id: facility.id || facility.name,
                 name: facility.name,
+                meterAccountNumber: facility.meterAccountNumber || '',
+                isUserCreated: facility.isUserCreated !== false,
                 sort_order: facility.sort_order ?? 0,
                 isSubmitted: Boolean(facility.isSubmitted)
             }));
         facilityNames.length = 0;
-        facilityNames.push(...entries.map(entry => entry.name));
+        facilityNames.push(...entries.filter(entry => entry.isUserCreated).map(entry => entry.name));
         if (typeof facilityCatalog !== 'undefined' && Array.isArray(facilityCatalog)) {
             facilityCatalog.length = 0;
             facilityCatalog.push(...entries);

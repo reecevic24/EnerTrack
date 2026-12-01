@@ -114,12 +114,19 @@ limit. For larger deployments, move binary assets to private object storage and 
 only metadata and storage keys in PostgreSQL. Database backups must include uploaded
 photos and audit records.
 
+Facilities may share a meter or utility account. Assign a meter/account number under
+Facilities; approved equipment estimates are grouped by that number in the University
+Energy Breakdown. Record historical monthly bills there by meter/account number, rather
+than on an individual facility audit.
+
 ## API overview
 
 - `GET /api/health`, `GET /api/auth/me`
 - `POST /api/auth/register`, `/login`, `/logout`, `/claim-admin`
 - `POST /api/auth/password-reset/request`, `/password-reset/complete`
 - `GET /api/facilities`, `GET|POST /api/audits`, `GET|PUT|DELETE /api/audits/:id`
+- `PATCH /api/facilities/:id/meter-account`, `GET|POST /api/meter-history`
+- `DELETE /api/meter-history/:meterAccountNumber/:month`
 - `GET /api/dashboard` (approved university totals and the signed-in user's audits, bill totals, and PDF links)
 - `POST /api/audits/:id/submit`, `GET /api/audits/:id/photos/:photoId`
 - `GET /api/dashboard`, `GET|PUT /api/recommendations`
@@ -127,9 +134,10 @@ photos and audit records.
 - `GET /api/admin/users`, `PATCH /api/admin/users/:id/role`
 - `GET /api/audits/:id/report.pdf`
 
-Audit records include facility details, equipment, monthly utility readings, auditor-entered
-findings, recommendations, and supporting photos. The migration runner applies incremental
-schema updates when the server's database is provisioned.
+Audit records include facility details, equipment, auditor-entered findings, recommendations,
+and supporting photos. Historical utility readings are shared by meter/account number and
+are managed separately from facility audits. The migration runner applies incremental schema
+updates when the server's database is provisioned.
 
 Auditor accounts create and submit facility audits. Administrator accounts cannot create or
 submit audits; they review read-only submissions, approve or permanently delete audits, and

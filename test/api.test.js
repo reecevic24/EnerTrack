@@ -230,6 +230,94 @@ test('saving a new facility persists it in the catalogue and selects it for the 
     assert.equal(saveButton.disabled, false);
 });
 
+test('saving a facility meter/account number updates the shared facility catalogue', async () => {
+    const response = await fetch(`${baseUrl}/js/audits.js`);
+    const input = { value: '  MTR-009  ' };
+    const button = { disabled: false };
+    const facility = { id: 'Library', name: 'Library', meterAccountNumber: 'MTR-009' };
+    const requests = [];
+    const catalogEntry = { id: 'Library', name: 'Library', meterAccountNumber: '' };
+    const context = {
+        document: {
+            getElementById(id) {
+                if (id === 'facilityMeterAccountNumber') return input;
+                if (id === 'saveFacilityMeterAccountNumberButton') return button;
+                return null;
+            }
+        },
+        currentUser: { role: 'auditor' },
+        selectedFacility: 'Library',
+        facilityCatalog: [catalogEntry],
+        isAdministrator: () => false,
+        apiRequest: async (url, options) => {
+            requests.push({ url, options });
+            return { facility };
+        },
+        refreshMeterAccountSelectors() {},
+        reportApiError(error) { throw error; },
+        alert(message) { throw new Error(message); }
+    };
+    vm.runInContext(await response.text(), vm.createContext(context));
+
+    await context.saveFacilityMeterAccountNumber();
+
+    assert.equal(requests[0].url, '/api/facilities/Library/meter-account');
+    assert.deepEqual(JSON.parse(requests[0].options.body), { meterAccountNumber: 'MTR-009' });
+    assert.equal(catalogEntry.meterAccountNumber, 'MTR-009');
+    assert.equal(input.value, 'MTR-009');
+    assert.equal(button.disabled, false);
+});
+
+test('historical usage is saved against a meter/account number rather than a facility', async () => {
+    const response = await fetch(`${baseUrl}/js/meter-history.js`);
+    const elements = new Map([
+        ['historicalMeterSelector', { value: 'acct-17' }],
+        ['historyMonth', { value: '2026-10' }],
+        ['historyKwh', { value: '125.5' }],
+        ['historyCost', { value: '1506' }],
+        ['addHistoricalEntryButton', { disabled: false }],
+        ['historyBody', { replaceChildren() {}, appendChild() {} }]
+    ]);
+    const requests = [];
+    const context = {
+        document: {
+            getElementById: id => elements.get(id) || null,
+            createElement: () => ({ append() {}, appendChild() {}, addEventListener() {} })
+        },
+        isAdministrator: () => false,
+        formatBillingMonth: month => month,
+        updateUniversityTrendChart() {},
+        apiRequest: async (url, options) => {
+            requests.push({ url, options });
+            return {
+                reading: {
+                    meterAccountNumber: 'acct-17',
+                    month: '2026-10',
+                    kwh: 125.5,
+                    cost: 1506
+                }
+            };
+        },
+        reportApiError(error) { throw error; },
+        alert(message) { throw new Error(message); }
+    };
+    const vmContext = vm.createContext(context);
+    vm.runInContext(await response.text(), vmContext);
+
+    await context.addMeterHistoryEntry();
+
+    assert.equal(requests[0].url, '/api/meter-history');
+    assert.deepEqual(JSON.parse(requests[0].options.body), {
+        meterAccountNumber: 'acct-17',
+        month: '2026-10',
+        kwh: 125.5,
+        cost: 1506
+    });
+    assert.equal(vm.runInContext('meterHistoryReadings.length', vmContext), 1);
+    assert.equal(elements.get('historyMonth').value, '');
+    assert.equal(elements.get('addHistoricalEntryButton').disabled, false);
+});
+
 test('facility catalogue uses an empty server response instead of retaining old options', async () => {
     const response = await fetch(`${baseUrl}/js/audits.js`);
     const context = {
@@ -287,7 +375,7 @@ test('clears facility, equipment, and recommendation inputs after submission', a
     const inputIds = [
         'facilityLocation', 'authorName', 'energySources', 'auditDate',
         'hostelName', 'equipment', 'wattage', 'availableNumber', 'operatingHours',
-        'historyMonth', 'historyKwh', 'historyCost', 'auditPhotos'
+        'auditPhotos'
     ];
     inputIds.forEach(id => elements.set(id, { value: 'entered value' }));
     let renderedRecommendations = 0;
@@ -617,7 +705,7 @@ test('shows only the count of audited facilities on the dashboard', async () => 
         currentAuditLabel: record => record.facilityId,
         document: {
             getElementById(id) {
-                if (id === 'universityChart' || id === 'universityTrendFacilitySelector' ||
+                if (id === 'universityChart' || id === 'universityTrendMeterSelector' ||
                     id === 'universityTrendChart') return null;
                 if (!elements.has(id)) {
                     elements.set(id, id === 'dashboardFacilityCount'
@@ -929,7 +1017,7 @@ test('accepts a six-character registration password at the validation boundary',
 });
 
 test('facility edit and delete endpoints require authentication and protect submitted facilities', async () => {
-    const [patchResponse, deleteResponse] = await Promise.all([
+    const [patchResponse, deleteResponse, meterPatchResponse, meterHistoryResponse, meterWriteResponse] = await Promise.all([
         fetch(`${baseUrl}/api/facilities/Science%20Block`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -937,10 +1025,29 @@ test('facility edit and delete endpoints require authentication and protect subm
         }),
         fetch(`${baseUrl}/api/facilities/Science%20Block`, {
             method: 'DELETE'
+        }),
+        fetch(`${baseUrl}/api/facilities/Science%20Block/meter-account`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ meterAccountNumber: 'MTR-001' })
+        }),
+        fetch(`${baseUrl}/api/meter-history`),
+        fetch(`${baseUrl}/api/meter-history`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                meterAccountNumber: 'MTR-001',
+                month: '2026-10',
+                kwh: 125,
+                cost: 1500
+            })
         })
     ]);
     assert.equal(patchResponse.status, 401);
     assert.equal(deleteResponse.status, 401);
+    assert.equal(meterPatchResponse.status, 401);
+    assert.equal(meterHistoryResponse.status, 401);
+    assert.equal(meterWriteResponse.status, 401);
 
     const auditRoutes = fs.readFileSync(require.resolve('../server/routes/audits'), 'utf8');
     assert.match(auditRoutes, /router\.patch\('\/facilities\/:facilityId', requireAuditor/);
@@ -1093,7 +1200,6 @@ test('prevents editing or deleting a submitted facility and locks its fields whe
         ['adminEquipmentCalculator', Object.assign(makeControl('adminEquipmentCalculator'), { contains: () => false })],
         ['auditPhotoUpload', makeControl('auditPhotoUpload')],
         ['auditSubmissionPanel', makeControl('auditSubmissionPanel')],
-        ['historyActionHeader', makeControl('historyActionHeader')],
         ['equipmentSubmitButton', makeControl('equipmentSubmitButton')],
         ['beginAuditRecommendationsButton', makeControl('beginAuditRecommendationsButton')],
         ['facilityLocation', makeControl('facilityLocation')]

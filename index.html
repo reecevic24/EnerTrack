@@ -186,12 +186,32 @@
                 <div class="action-row" style="justify-content: space-between;">
                     <h4 style="margin: 0;">📈 Facility Usage Trend</h4>
                     <div class="form-group">
-                        <label for="universityTrendFacilitySelector">Facility</label>
-                        <select id="universityTrendFacilitySelector" onchange="updateUniversityTrendChart()"></select>
+                        <label for="universityTrendMeterSelector">Meter / account number</label>
+                        <select id="universityTrendMeterSelector" onchange="updateUniversityTrendChart()"></select>
                     </div>
                 </div>
                 <p class="facility-hint">Compare approved historical meter readings with the current equipment estimate.</p>
                 <div class="chart-box-single"><canvas id="universityTrendChart"></canvas></div>
+            </section>
+            <section class="card-panel">
+                <h4>📈 Historical energy use and bills</h4>
+                <p class="facility-hint">Record monthly meter or account bills here. A reading belongs to the selected meter/account number and is shared by every facility assigned to it.</p>
+                <div class="history-entry">
+                    <div class="form-group">
+                        <label for="historicalMeterSelector">Meter / account number</label>
+                        <select id="historicalMeterSelector" onchange="renderMeterHistory()"></select>
+                    </div>
+                    <div class="form-group"><label for="historyMonth">Billing month</label><input type="month" id="historyMonth" required></div>
+                    <div class="form-group"><label for="historyKwh">Consumption (kWh)</label><input type="number" id="historyKwh" min="0" step="any" placeholder="e.g. 1,250" required></div>
+                    <div class="form-group"><label for="historyCost">Bill amount (KES)</label><input type="number" id="historyCost" min="0" step="any" placeholder="e.g. 45,000" required></div>
+                    <button id="addHistoricalEntryButton" class="btn-action" type="button" onclick="addMeterHistoryEntry()">Add month</button>
+                </div>
+                <div class="table-responsive">
+                    <table>
+                        <thead><tr><th>Month</th><th>Consumption (kWh)</th><th>Bill (KES)</th><th>Action</th></tr></thead>
+                        <tbody id="historyBody"><tr><td colspan="4" class="empty-state">Select a meter/account number to view readings.</td></tr></tbody>
+                    </table>
+                </div>
             </section>
             <div style="display: flex; justify-content: flex-end;">
                 <button class="btn-action btn-neutral download-university-button" onclick="downloadUniversityBreakdown()">⬇️ Download full breakdown (PDF)</button>
@@ -242,6 +262,11 @@
                     <div class="form-group">
                         <label for="facilityLocation">Location</label>
                         <input type="text" id="facilityLocation" placeholder="e.g. Main Campus" onchange="saveFacilityDetails()" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="facilityMeterAccountNumber">Meter / account number</label>
+                        <input type="text" id="facilityMeterAccountNumber" maxlength="120" placeholder="Enter meter or utility account number">
+                        <button id="saveFacilityMeterAccountNumberButton" class="btn-action" type="button" onclick="saveFacilityMeterAccountNumber()">Save meter/account number</button>
                     </div>
                     <div class="form-group">
                         <label for="authorName">Auditor Name</label>
@@ -298,22 +323,6 @@
                 <div><label for="tariffRate">⚡ Utility Tariff Rate (KES / kWh):</label>                <input type="number" id="tariffRate" value="12.00" min="1" step="0.5" onchange="handleAuditSettingChange()"></div>
                 <div><label for="emissionFactor">🌱 Grid Emission Factor (kg CO₂e / kWh):</label>                <input type="number" id="emissionFactor" value="0.05" min="0" step="0.001" onchange="handleAuditSettingChange()" style="width: 120px;"></div>
             </div>
-            <section class="card-panel">
-                <h4>📈 Historical energy use and bills</h4>
-                <p class="facility-hint">Add monthly utility-bill data when available to compare historical usage with the equipment estimate. Approved audits allow only new bill months and site photos; existing entries stay unchanged.</p>
-                <div class="history-entry">
-                    <div class="form-group"><label for="historyMonth">Billing month</label><input type="month" id="historyMonth" placeholder="e.g. 2025-01" required></div>
-                    <div class="form-group"><label for="historyKwh">Consumption (kWh)</label><input type="number" id="historyKwh" min="0" step="any" placeholder="e.g. 1,250"></div>
-                    <div class="form-group"><label for="historyCost">Bill amount (KES)</label><input type="number" id="historyCost" min="0" step="any" placeholder="e.g. 45,000"></div>
-                    <button id="addHistoricalEntryButton" class="btn-action" type="button" onclick="addHistoricalEntry()">Add month</button>
-                </div>
-                <div class="table-responsive">
-                    <table>
-                        <thead><tr><th>Month</th><th>Consumption (kWh)</th><th>Bill (KES)</th><th id="historyActionHeader">Action</th></tr></thead>
-                        <tbody id="historyBody"><tr><td colspan="4" class="empty-state">No historical bill data entered.</td></tr></tbody>
-                    </table>
-                </div>
-            </section>
             <section class="card-panel">
                 <h4>📷 Auditor site photos</h4>
                 <p class="facility-hint">Add equipment, meter, or facility photos as supporting evidence.</p>
@@ -545,6 +554,7 @@
     <script src="js/audit-evidence.js"></script>
     <script src="js/submissions.js"></script>
     <script src="js/admin-review.js"></script>
+    <script src="js/meter-history.js"></script>
     <script src="js/savings-calculator.js"></script>
     <script src="js/recommendations.js"></script>
     <script src="js/auth.js"></script>
