@@ -54,6 +54,10 @@ const photoSchema = z.array(z.object({
     name: z.string().trim().min(1).max(255),
     dataUrl: z.string().max(3_000_000).optional()
 })).max(20);
+const submittedEvidenceSchema = z.object({
+    historicalData: historySchema,
+    photos: photoSchema
+}).strict();
 const auditSchema = z.object({
     facilityId: z.string().trim().min(1).max(120),
     hostelName: z.string().max(200).optional().default(''),
@@ -200,6 +204,46 @@ async function getAudit(client, auditId, includePrivate = true) {
     return summary;
 }
 
+async function saveAuditHistory(client, auditId, entries) {
+    await client.query('DELETE FROM audit_monthly_readings WHERE audit_id = $1', [auditId]);
+    for (const entry of entries) {
+        await client.query(
+            `INSERT INTO audit_monthly_readings (audit_id, billing_month, consumption_kwh, bill_amount)
+             VALUES ($1, ($2 || '-01')::date, $3, $4)`,
+            [auditId, entry.month, entry.kwh, entry.cost]
+        );
+    }
+}
+
+async function saveAuditPhotos(client, userId, auditId, photos) {
+    const existingPhotos = await client.query('SELECT id FROM audit_photos WHERE audit_id = $1', [auditId]);
+    const keepIds = photos.filter(photo => photo.id).map(photo => photo.id);
+    const removeIds = existingPhotos.rows.map(photo => photo.id).filter(id => !keepIds.includes(id));
+    if (removeIds.length) {
+        await client.query('DELETE FROM audit_photos WHERE audit_id = $1 AND id = ANY($2::uuid[])', [auditId, removeIds]);
+    }
+    for (const photo of photos) {
+        if (!photo.dataUrl) continue;
+        const match = photo.dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
+        if (!match) {
+            const error = new Error(`Photo "${photo.name}" must be a JPEG, PNG, or WebP image.`);
+            error.status = 400;
+            throw error;
+        }
+        const image = Buffer.from(match[2], 'base64');
+        if (!image.length || image.length > 2 * 1024 * 1024) {
+            const error = new Error(`Photo "${photo.name}" exceeds the 2 MB upload limit.`);
+            error.status = 413;
+            throw error;
+        }
+        await client.query(
+            `INSERT INTO audit_photos (audit_id, uploaded_by, original_name, mime_type, size_bytes, image_data)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [auditId, userId, photo.name, match[1], image.length, image]
+        );
+    }
+}
+
 async function saveAudit(client, userId, auditId, data, status = null) {
     const parsed = auditSchema.parse(data);
     parsed.facilityId = await ensureFacility(client, parsed.facilityId);
@@ -278,14 +322,7 @@ async function saveAudit(client, userId, auditId, data, status = null) {
         );
     }
 
-    await client.query('DELETE FROM audit_monthly_readings WHERE audit_id = $1', [auditId]);
-    for (const entry of parsed.historicalData) {
-        await client.query(
-            `INSERT INTO audit_monthly_readings (audit_id, billing_month, consumption_kwh, bill_amount)
-             VALUES ($1, ($2 || '-01')::date, $3, $4)`,
-            [auditId, entry.month, entry.kwh, entry.cost]
-        );
-    }
+    await saveAuditHistory(client, auditId, parsed.historicalData);
 
     if (parsed.recommendations !== undefined) {
         await client.query('DELETE FROM audit_recommendations WHERE audit_id = $1', [auditId]);
@@ -298,32 +335,7 @@ async function saveAudit(client, userId, auditId, data, status = null) {
         }
     }
 
-    const existingPhotos = await client.query('SELECT id FROM audit_photos WHERE audit_id = $1', [auditId]);
-    const keepIds = parsed.photos.filter(photo => photo.id).map(photo => photo.id);
-    const removeIds = existingPhotos.rows.map(photo => photo.id).filter(id => !keepIds.includes(id));
-    if (removeIds.length) {
-        await client.query('DELETE FROM audit_photos WHERE audit_id = $1 AND id = ANY($2::uuid[])', [auditId, removeIds]);
-    }
-    for (const photo of parsed.photos) {
-        if (!photo.dataUrl) continue;
-        const match = photo.dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
-        if (!match) {
-            const error = new Error(`Photo "${photo.name}" must be a JPEG, PNG, or WebP image.`);
-            error.status = 400;
-            throw error;
-        }
-        const image = Buffer.from(match[2], 'base64');
-        if (!image.length || image.length > 2 * 1024 * 1024) {
-            const error = new Error(`Photo "${photo.name}" exceeds the 2 MB upload limit.`);
-            error.status = 413;
-            throw error;
-        }
-        await client.query(
-            `INSERT INTO audit_photos (audit_id, uploaded_by, original_name, mime_type, size_bytes, image_data)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
-            [auditId, userId, photo.name, match[1], image.length, image]
-        );
-    }
+    await saveAuditPhotos(client, userId, auditId, parsed.photos);
     return getAudit(client, auditId);
 }
 
@@ -592,9 +604,13 @@ router.put('/audits/:auditId', requireAuditor, async (req, res, next) => {
             await client.query('ROLLBACK');
             return res.status(404).json({ error: 'Audit not found.' });
         }
-        if (current.rows[0].status === 'approved') {
+        if (current.rows[0].status !== 'draft') {
             await client.query('ROLLBACK');
-            return res.status(409).json({ error: 'Facility already approved' });
+            return res.status(409).json({
+                error: current.rows[0].status === 'approved'
+                    ? 'Facility already approved'
+                    : 'Submitted audits only allow changes to historical data and site photos.'
+            });
         }
         const audit = await saveAudit(client, req.session.user.id, auditId, req.body);
         await client.query('COMMIT');
@@ -602,6 +618,46 @@ router.put('/audits/:auditId', requireAuditor, async (req, res, next) => {
     } catch (error) {
         await client.query('ROLLBACK');
         if (error.code === '23505') return res.status(409).json({ error: 'An audit for this facility already exists in this account.' });
+        next(error);
+    } finally {
+        client.release();
+    }
+});
+
+router.patch('/audits/:auditId/evidence', requireAuditor, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+        const auditId = uuidSchema.parse(req.params.auditId);
+        const evidence = submittedEvidenceSchema.parse(req.body);
+        await client.query('BEGIN');
+        const current = await client.query(
+            'SELECT status FROM audits WHERE id = $1 AND auditor_id = $2 FOR UPDATE',
+            [auditId, req.session.user.id]
+        );
+        if (!current.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ error: 'Audit not found.' });
+        }
+        if (current.rows[0].status !== 'pending') {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                error: current.rows[0].status === 'approved'
+                    ? 'Facility already approved'
+                    : 'Evidence-only updates are available after submission.'
+            });
+        }
+
+        await saveAuditHistory(client, auditId, evidence.historicalData);
+        await saveAuditPhotos(client, req.session.user.id, auditId, evidence.photos);
+        await client.query(
+            'UPDATE audits SET version = version + 1, updated_at = now() WHERE id = $1',
+            [auditId]
+        );
+        const audit = await getAudit(client, auditId);
+        await client.query('COMMIT');
+        res.json({ audit });
+    } catch (error) {
+        await client.query('ROLLBACK');
         next(error);
     } finally {
         client.release();

@@ -473,6 +473,15 @@ function isCurrentAuditLocked(record = getCurrentAudit(false)) {
     return false;
 }
 
+function isSubmittedAuditEvidenceEditable(record = getCurrentAudit(false)) {
+    if (isAdministrator() || !record || !record.id) return false;
+    if (record.status === 'approved') return false;
+    const submission = typeof findSubmissionForAudit === 'function'
+        ? findSubmissionForAudit(record)
+        : null;
+    return record.status === 'pending' || submission && submission.status === 'pending';
+}
+
 function resetTransientFacilityEntryInputs() {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     const auditForm = document.getElementById('auditForm');
@@ -955,6 +964,7 @@ function setFacilityReadOnly() {
     const activeRecord = hasFacility ? getCurrentAudit(false) : null;
     const catalogLocked = hasFacility && isSelectedFacilityCatalogLocked(selectedFacility);
     const auditLocked = hasFacility && isCurrentAuditLocked(activeRecord);
+    const evidenceOnlyEditable = hasFacility && isSubmittedAuditEvidenceEditable(activeRecord);
     const disableAuditorEntry = !adminView && (!hasFacility || auditLocked);
 
     document.getElementById('auditorFacilityEntry').hidden = adminView;
@@ -983,7 +993,7 @@ function setFacilityReadOnly() {
                 lockHint.hidden = false;
                 lockHint.textContent = activeRecord && activeRecord.status === 'approved'
                     ? 'Approved — this facility audit is locked and cannot be edited or deleted.'
-                    : 'Submitted for approval — this facility is locked and cannot be edited or deleted.';
+                    : 'Submitted for approval — facility details are locked; historical data and site photos can still be updated.';
             } else {
                 lockHint.hidden = false;
                 lockHint.textContent = 'Not submitted yet — you can edit or delete this facility before submission.';
@@ -1012,6 +1022,16 @@ function setFacilityReadOnly() {
         if (isSelectorOrManageControl) return;
         control.disabled = disableAuditorEntry;
     });
+    if (evidenceOnlyEditable) {
+        ['historyMonth', 'historyKwh', 'historyCost', 'addHistoricalEntryButton', 'auditPhotos']
+            .forEach(id => {
+                const control = document.getElementById(id);
+                if (control) control.disabled = false;
+            });
+        page.querySelectorAll('#historyBody button, #auditPhotoGallery button').forEach(button => {
+            button.disabled = false;
+        });
+    }
     if (facilitySelector) facilitySelector.disabled = false;
     if (auditorSelector && !adminView) auditorSelector.disabled = false;
     if (editFacilityButton && !adminView) editFacilityButton.disabled = !hasFacility || catalogLocked;
@@ -1020,9 +1040,11 @@ function setFacilityReadOnly() {
     document.getElementById('administratorFacilityNotice').hidden = !adminView;
     auditForm.hidden = false;
     document.getElementById('adminEquipmentCalculator').hidden = !adminView;
-    document.getElementById('auditPhotoUpload').hidden = adminView || disableAuditorEntry;
+    document.getElementById('auditPhotoUpload').hidden =
+        adminView || (disableAuditorEntry && !evidenceOnlyEditable);
     document.getElementById('auditSubmissionPanel').hidden = false;
-    document.getElementById('historyActionHeader').hidden = adminView || disableAuditorEntry;
+    document.getElementById('historyActionHeader').hidden =
+        adminView || (disableAuditorEntry && !evidenceOnlyEditable);
     const hostelSaveButton = document.querySelector('#hostelNameGroup button');
     if (hostelSaveButton) hostelSaveButton.hidden = adminView || disableAuditorEntry;
     document.getElementById('equipmentSubmitButton').textContent = adminView
@@ -1062,9 +1084,19 @@ function updateFacilityLabels() {
 function persistCurrentAuditEvidence() {
     const record = getCurrentAudit();
     if (!record) return;
-    record.facilityInfo = { ...facilityInfo };
     record.historicalData = historicalData;
     record.photos = auditPhotos;
+    if (isSubmittedAuditEvidenceEditable(record)) {
+        record.evidenceRevision = (record.evidenceRevision || 0) + 1;
+        queueSubmittedAuditEvidenceSave(record, {
+            historicalData: record.historicalData.map(entry => ({ ...entry })),
+            photos: record.photos.map(photo => ({ ...photo }))
+        }, record.evidenceRevision);
+        updateAuditReportDisplay();
+        updateSubmissionStatus();
+        return;
+    }
+    record.facilityInfo = { ...facilityInfo };
     record.report = '';
     record.reportGeneratedAt = '';
     saveAudits();

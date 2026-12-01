@@ -90,7 +90,7 @@ function updateUniversitySummary() {
     document.getElementById('universityCarbon').textContent = `${format(totals.carbon)} kg CO₂e`;
     document.getElementById('dashboardUniversityKwh').textContent = `${format(totals.kwh)} kWh`;
     document.getElementById('dashboardUniversityCost').textContent = `KES ${format(totals.cost)}`;
-    document.getElementById('dashboardFacilityCount').textContent = `${auditedCount} / ${facilityNames.length}`;
+    document.getElementById('dashboardFacilityCount').textContent = String(auditedCount);
     document.getElementById('dashboardFacilityCount').closest('.box').hidden =
         !!currentUser && currentUser.role !== 'admin';
     const dashboardAuditCountLabel = document.getElementById('dashboardAuditCountLabel');

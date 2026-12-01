@@ -375,7 +375,7 @@
                 document.getElementById('dashboardUniversityKwh').textContent = `${number(result.totals.monthlyKwh)} kWh`;
                 document.getElementById('dashboardUniversityCost').textContent = `KES ${number(result.totals.monthlyCost)}`;
                 document.getElementById('dashboardFacilityCount').textContent =
-                    `${result.totals.facilitiesAudited} / ${facilityNames.length + result.facilities.filter(item => item.facilityId === 'Hostels').length}`;
+                    String(result.totals.facilitiesAudited);
                 const personal = result.personal;
                 document.getElementById('dashboardAuditCount').textContent = personal.totals.auditCount.toLocaleString('en-US');
                 document.getElementById('dashboardRecordedKwh').textContent = `${number(personal.totals.recordedKwh)} kWh`;

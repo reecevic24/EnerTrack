@@ -1,3 +1,5 @@
+let submittedEvidenceSaveQueue = Promise.resolve();
+
 function saveAudits() {
     if (!currentUser || isAdministrator()) return;
     clearTimeout(auditSaveTimer);
@@ -91,11 +93,57 @@ async function persistAuditRecord(record, adminAction) {
     return result.audit;
 }
 
+async function persistSubmittedAuditEvidence(record, evidence, revision) {
+    const result = await apiRequest(`/api/audits/${encodeURIComponent(record.id)}/evidence`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+            historicalData: evidence.historicalData,
+            photos: evidence.photos.map(photo => ({
+                ...(photo.id ? { id: photo.id } : {}),
+                name: photo.name || 'Audit photo',
+                ...(typeof photo.dataUrl === 'string' && photo.dataUrl.startsWith('data:')
+                    ? { dataUrl: photo.dataUrl }
+                    : {})
+            }))
+        })
+    });
+    if (revision !== record.evidenceRevision) return;
+    record.historicalData = result.audit.historicalData || [];
+    record.photos = (result.audit.photos || []).map(photo => ({
+        ...photo,
+        dataUrl: photo.url ? `${API_BASE}${photo.url}` : photo.dataUrl
+    }));
+    record.updatedAt = result.audit.updatedAt;
+    record.version = result.audit.version;
+    const submission = sharedSubmissions.find(item => item.id === record.id);
+    if (submission) {
+        submission.historicalData = record.historicalData;
+        submission.photos = record.photos;
+        submission.updatedAt = record.updatedAt;
+        submission.version = record.version;
+    }
+    if (getCurrentAudit(false) === record) {
+        historicalData = record.historicalData;
+        auditPhotos = record.photos;
+        renderHistoricalData(historicalData);
+        renderAuditPhotos(auditPhotos);
+        updateUniversitySummary();
+    }
+}
+
+function queueSubmittedAuditEvidenceSave(record, evidence, revision) {
+    const save = submittedEvidenceSaveQueue
+        .catch(() => {})
+        .then(() => persistSubmittedAuditEvidence(record, evidence, revision));
+    submittedEvidenceSaveQueue = save;
+    save.catch(reportApiError);
+}
+
 async function putAudits(attempt) {
     if (!currentUser) return;
     try {
         for (const record of audits) {
-            if (record.status === 'approved') continue;
+            if (record.status && record.status !== 'draft') continue;
             if (!record.id && !auditHasContent(record)) continue;
             try {
                 await persistAuditRecord(record);

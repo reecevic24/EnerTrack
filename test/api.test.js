@@ -573,25 +573,81 @@ test('preserves each audit status and review metadata when background saves upda
     assert.match(auditRoutes, /pg_advisory_xact_lock\(hashtext\(\$1\), hashtext\(\$2\)\)/);
     assert.match(auditRoutes, /status IN \('pending', 'approved'\)/);
     assert.match(auditRoutes, /AND status = 'approved'[\s\S]*LIMIT 1/);
+    assert.match(auditRoutes, /submittedEvidenceSchema = z\.object\(\{[\s\S]*historicalData: historySchema,[\s\S]*photos: photoSchema[\s\S]*\}\)\.strict\(\)/);
+    assert.match(auditRoutes, /router\.patch\('\/audits\/:auditId\/evidence'/);
+    assert.match(auditRoutes, /SELECT status FROM audits WHERE id = \$1 AND auditor_id = \$2 FOR UPDATE/);
+    assert.match(auditRoutes, /current\.rows\[0\]\.status !== 'pending'/);
+    assert.match(auditRoutes, /Submitted audits only allow changes to historical data and site photos/);
 });
 
-test('skips approved audits during background saves without blocking other facilities', async () => {
+test('allows evidence edits on pending audits but keeps approved audits locked', async () => {
+    const response = await fetch(`${baseUrl}/js/audits.js`);
+    const context = {
+        currentUser: { role: 'auditor' },
+        isAdministrator: () => false
+    };
+    vm.runInNewContext(await response.text(), context);
+
+    assert.equal(context.isSubmittedAuditEvidenceEditable({ id: 'audit-1', status: 'pending' }), true);
+    assert.equal(context.isSubmittedAuditEvidenceEditable({ id: 'audit-1', status: 'approved' }), false);
+    assert.equal(context.isSubmittedAuditEvidenceEditable({ status: 'pending' }), false);
+});
+
+test('shows only the count of audited facilities on the dashboard', async () => {
+    const response = await fetch(`${baseUrl}/js/calculations.js`);
+    const elements = new Map();
+    const context = {
+        currentUser: { role: 'admin' },
+        universityChartInstance: null,
+        universityTrendChartInstance: null,
+        sharedSubmissions: [{
+            status: 'approved',
+            facilityId: 'Library',
+            inventory: [{ watts: 100, qty: 1, hours: 2 }],
+            tariffRate: 12,
+            emissionFactor: 0.05
+        }],
+        facilityNames: ['Library', 'Science Block', 'Admin'],
+        isAdministrator: () => true,
+        currentAuditLabel: record => record.facilityId,
+        document: {
+            getElementById(id) {
+                if (id === 'universityChart' || id === 'universityTrendFacilitySelector' ||
+                    id === 'universityTrendChart') return null;
+                if (!elements.has(id)) {
+                    elements.set(id, id === 'dashboardFacilityCount'
+                        ? { textContent: '', closest: () => ({ hidden: false }) }
+                        : { textContent: '', innerHTML: '', appendChild() {} });
+                }
+                return elements.get(id);
+            },
+            createElement: () => ({ textContent: '', appendChild() {} })
+        }
+    };
+    vm.runInNewContext(await response.text(), context);
+
+    context.updateUniversitySummary();
+
+    assert.equal(elements.get('dashboardFacilityCount').textContent, '1');
+});
+
+test('skips submitted audits during background saves without blocking drafts', async () => {
     const response = await fetch(`${baseUrl}/js/audit-sync.js`);
     const alreadyApproved = { id: 'approved-audit', status: 'approved' };
-    const newlyApproved = { id: 'newly-approved-audit', status: 'pending' };
-    const editable = { id: 'editable-audit', status: 'pending' };
+    const submitted = { id: 'submitted-audit', status: 'pending' };
+    const editable = { id: 'editable-audit', status: 'draft' };
     const attempts = [];
     const alerts = [];
     const context = {
         currentUser: { role: 'auditor' },
-        audits: [alreadyApproved, newlyApproved, editable],
+        audits: [alreadyApproved, submitted, editable],
         alert: message => alerts.push(message),
         loadPersonalDashboard: async () => {}
     };
     vm.runInContext(await response.text(), vm.createContext(context));
     context.persistAuditRecord = async record => {
         attempts.push(record.id);
-        if (record === newlyApproved) {
+        if (record === editable) {
             const error = new Error('Facility already approved');
             error.status = 409;
             throw error;
@@ -600,8 +656,9 @@ test('skips approved audits during background saves without blocking other facil
 
     await context.putAudits(0);
 
-    assert.deepEqual(attempts, ['newly-approved-audit', 'editable-audit']);
-    assert.equal(newlyApproved.status, 'approved');
+    assert.deepEqual(attempts, ['editable-audit']);
+    assert.equal(submitted.status, 'pending');
+    assert.equal(editable.status, 'approved');
     assert.deepEqual(alerts, ['Facility already approved']);
 });
 
@@ -1039,14 +1096,16 @@ test('prevents editing or deleting a submitted facility and locks its fields whe
     elements.get('newFacilityEntry').contains = () => false;
     elements.get('editFacilityEntry').contains = () => false;
     const pageFacilities = {
-        querySelectorAll: () => [
-            elements.get('auditorFacilitySelector'),
-            elements.get('editFacilityButton'),
-            elements.get('deleteFacilityButton'),
-            elements.get('facilityLocation'),
-            elements.get('equipmentSubmitButton'),
-            elements.get('beginAuditRecommendationsButton')
-        ]
+        querySelectorAll: selector => selector === 'input, select, textarea, button'
+            ? [
+                elements.get('auditorFacilitySelector'),
+                elements.get('editFacilityButton'),
+                elements.get('deleteFacilityButton'),
+                elements.get('facilityLocation'),
+                elements.get('equipmentSubmitButton'),
+                elements.get('beginAuditRecommendationsButton')
+            ]
+            : []
     };
     elements.set('pageFacilities', pageFacilities);
 

@@ -10,7 +10,8 @@ function formatBillingMonth(month) {
 
 function isEvidenceLocked() {
     if (isAdministrator()) return true;
-    return typeof isCurrentAuditLocked === 'function' && isCurrentAuditLocked();
+    return typeof isCurrentAuditLocked === 'function' && isCurrentAuditLocked() &&
+        !(typeof isSubmittedAuditEvidenceEditable === 'function' && isSubmittedAuditEvidenceEditable());
 }
 
 function renderHistoricalData(entries) {
@@ -60,7 +61,7 @@ function addHistoricalEntry() {
         alert('Select a facility before adding historical bill data.');
         return;
     }
-    if (typeof isCurrentAuditLocked === 'function' && isCurrentAuditLocked()) {
+    if (isEvidenceLocked()) {
         alert('Submitted or approved facility audits cannot be modified.');
         return;
     }
@@ -145,7 +146,7 @@ async function handleAuditPhotos(files) {
         document.getElementById('auditPhotos').value = '';
         return;
     }
-    if (typeof isCurrentAuditLocked === 'function' && isCurrentAuditLocked()) {
+    if (isEvidenceLocked()) {
         alert('Submitted or approved facility audits cannot be modified.');
         document.getElementById('auditPhotos').value = '';
         return;
