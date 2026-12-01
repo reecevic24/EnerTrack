@@ -576,11 +576,14 @@ test('preserves each audit status and review metadata when background saves upda
     assert.match(auditRoutes, /submittedEvidenceSchema = z\.object\(\{[\s\S]*historicalData: historySchema,[\s\S]*photos: photoSchema[\s\S]*\}\)\.strict\(\)/);
     assert.match(auditRoutes, /router\.patch\('\/audits\/:auditId\/evidence'/);
     assert.match(auditRoutes, /SELECT status FROM audits WHERE id = \$1 AND auditor_id = \$2 FOR UPDATE/);
-    assert.match(auditRoutes, /current\.rows\[0\]\.status !== 'pending'/);
+    assert.match(auditRoutes, /status !== 'pending' && status !== 'approved'/);
+    assert.match(auditRoutes, /validateApprovedEvidenceAdditions/);
+    assert.match(auditRoutes, /Existing bill data on an approved audit cannot be changed or removed/);
+    assert.match(auditRoutes, /Existing photos on an approved audit cannot be changed or removed/);
     assert.match(auditRoutes, /Submitted audits only allow changes to historical data and site photos/);
 });
 
-test('allows evidence edits on pending audits but keeps approved audits locked', async () => {
+test('allows evidence additions to pending and approved audits while keeping approved details locked', async () => {
     const response = await fetch(`${baseUrl}/js/audits.js`);
     const context = {
         currentUser: { role: 'auditor' },
@@ -589,7 +592,9 @@ test('allows evidence edits on pending audits but keeps approved audits locked',
     vm.runInNewContext(await response.text(), context);
 
     assert.equal(context.isSubmittedAuditEvidenceEditable({ id: 'audit-1', status: 'pending' }), true);
-    assert.equal(context.isSubmittedAuditEvidenceEditable({ id: 'audit-1', status: 'approved' }), false);
+    assert.equal(context.isSubmittedAuditEvidenceEditable({ id: 'audit-1', status: 'approved' }), true);
+    assert.equal(context.isApprovedAuditEvidenceAppendOnly({ id: 'audit-1', status: 'approved' }), true);
+    assert.equal(context.isApprovedAuditEvidenceAppendOnly({ id: 'audit-1', status: 'pending' }), false);
     assert.equal(context.isSubmittedAuditEvidenceEditable({ status: 'pending' }), false);
 });
 

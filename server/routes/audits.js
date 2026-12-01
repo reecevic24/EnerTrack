@@ -215,6 +215,60 @@ async function saveAuditHistory(client, auditId, entries) {
     }
 }
 
+async function validateApprovedEvidenceAdditions(client, auditId, evidence) {
+    const history = await client.query(
+        `SELECT to_char(billing_month, 'YYYY-MM') AS month, consumption_kwh, bill_amount
+         FROM audit_monthly_readings WHERE audit_id = $1`,
+        [auditId]
+    );
+    const existingHistory = new Map(history.rows.map(entry => [
+        entry.month,
+        { kwh: Number(entry.consumption_kwh), cost: Number(entry.bill_amount) }
+    ]));
+    const incomingHistory = new Map(evidence.historicalData.map(entry => [entry.month, entry]));
+    if (incomingHistory.size !== evidence.historicalData.length) {
+        const error = new Error('Approved audit bill data can only be extended with new billing months.');
+        error.status = 409;
+        throw error;
+    }
+    for (const [month, entry] of existingHistory) {
+        const submitted = incomingHistory.get(month);
+        if (!submitted || submitted.kwh !== entry.kwh || submitted.cost !== entry.cost) {
+            const error = new Error('Existing bill data on an approved audit cannot be changed or removed.');
+            error.status = 409;
+            throw error;
+        }
+    }
+    const newHistory = evidence.historicalData.filter(entry => !existingHistory.has(entry.month));
+
+    const photos = await client.query(
+        'SELECT id, original_name FROM audit_photos WHERE audit_id = $1',
+        [auditId]
+    );
+    const existingPhotos = new Map(photos.rows.map(photo => [photo.id, photo.original_name]));
+    const submittedPhotos = evidence.photos.filter(photo => photo.id);
+    const submittedPhotoIds = new Set(submittedPhotos.map(photo => photo.id));
+    if (submittedPhotoIds.size !== submittedPhotos.length ||
+        photos.rows.some(photo => !submittedPhotoIds.has(photo.id))) {
+        const error = new Error('Existing photos on an approved audit cannot be changed or removed.');
+        error.status = 409;
+        throw error;
+    }
+    for (const photo of submittedPhotos) {
+        if (!existingPhotos.has(photo.id) || existingPhotos.get(photo.id) !== photo.name || photo.dataUrl) {
+            const error = new Error('Existing photos on an approved audit cannot be changed or removed.');
+            error.status = 409;
+            throw error;
+        }
+    }
+    if (evidence.photos.some(photo => !photo.id && !photo.dataUrl)) {
+        const error = new Error('New photos must include their image data.');
+        error.status = 409;
+        throw error;
+    }
+    return newHistory;
+}
+
 async function saveAuditPhotos(client, userId, auditId, photos) {
     const existingPhotos = await client.query('SELECT id FROM audit_photos WHERE audit_id = $1', [auditId]);
     const keepIds = photos.filter(photo => photo.id).map(photo => photo.id);
@@ -638,16 +692,26 @@ router.patch('/audits/:auditId/evidence', requireAuditor, async (req, res, next)
             await client.query('ROLLBACK');
             return res.status(404).json({ error: 'Audit not found.' });
         }
-        if (current.rows[0].status !== 'pending') {
+        const status = current.rows[0].status;
+        if (status !== 'pending' && status !== 'approved') {
             await client.query('ROLLBACK');
             return res.status(409).json({
-                error: current.rows[0].status === 'approved'
-                    ? 'Facility already approved'
-                    : 'Evidence-only updates are available after submission.'
+                error: 'Evidence-only updates are available after submission.'
             });
         }
 
-        await saveAuditHistory(client, auditId, evidence.historicalData);
+        if (status === 'approved') {
+            const newHistory = await validateApprovedEvidenceAdditions(client, auditId, evidence);
+            for (const entry of newHistory) {
+                await client.query(
+                    `INSERT INTO audit_monthly_readings (audit_id, billing_month, consumption_kwh, bill_amount)
+                     VALUES ($1, ($2 || '-01')::date, $3, $4)`,
+                    [auditId, entry.month, entry.kwh, entry.cost]
+                );
+            }
+        } else {
+            await saveAuditHistory(client, auditId, evidence.historicalData);
+        }
         await saveAuditPhotos(client, req.session.user.id, auditId, evidence.photos);
         await client.query(
             'UPDATE audits SET version = version + 1, updated_at = now() WHERE id = $1',

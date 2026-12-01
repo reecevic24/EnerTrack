@@ -37,7 +37,7 @@ function renderHistoricalData(entries) {
             row.appendChild(cell);
         });
         const action = document.createElement('td');
-        if (!locked) {
+        if (!locked && !(typeof isApprovedAuditEvidenceAppendOnly === 'function' && isApprovedAuditEvidenceAppendOnly())) {
             const remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'btn-delete';
@@ -73,6 +73,11 @@ function addHistoricalEntry() {
         return;
     }
     const existing = historicalData.findIndex(entry => entry.month === month);
+    if (existing >= 0 && typeof isApprovedAuditEvidenceAppendOnly === 'function' &&
+        isApprovedAuditEvidenceAppendOnly()) {
+        alert('Approved audit bill data cannot be changed. Add a different billing month instead.');
+        return;
+    }
     const entry = { month, kwh, cost };
     if (existing >= 0) historicalData[existing] = entry;
     else historicalData.push(entry);
@@ -98,7 +103,7 @@ function renderAuditPhotos(photos) {
         const caption = document.createElement('figcaption');
         caption.textContent = photo.name || `Audit photo ${index + 1}`;
         figure.append(image, caption);
-        if (!locked) {
+        if (!locked && !(typeof isApprovedAuditEvidenceAppendOnly === 'function' && isApprovedAuditEvidenceAppendOnly())) {
             const remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'btn-delete';

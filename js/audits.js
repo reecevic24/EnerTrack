@@ -475,11 +475,16 @@ function isCurrentAuditLocked(record = getCurrentAudit(false)) {
 
 function isSubmittedAuditEvidenceEditable(record = getCurrentAudit(false)) {
     if (isAdministrator() || !record || !record.id) return false;
-    if (record.status === 'approved') return false;
     const submission = typeof findSubmissionForAudit === 'function'
         ? findSubmissionForAudit(record)
         : null;
-    return record.status === 'pending' || submission && submission.status === 'pending';
+    return record.status === 'pending' || record.status === 'approved' ||
+        submission && (submission.status === 'pending' || submission.status === 'approved');
+}
+
+function isApprovedAuditEvidenceAppendOnly(record = getCurrentAudit(false)) {
+    return !!record && (record.status === 'approved' ||
+        typeof isAuditLockedAsApproved === 'function' && isAuditLockedAsApproved(record));
 }
 
 function resetTransientFacilityEntryInputs() {
@@ -992,7 +997,7 @@ function setFacilityReadOnly() {
             } else if (catalogLocked || auditLocked) {
                 lockHint.hidden = false;
                 lockHint.textContent = activeRecord && activeRecord.status === 'approved'
-                    ? 'Approved — this facility audit is locked and cannot be edited or deleted.'
+                    ? 'Approved — facility details are locked; you can add new historical bill months and site photos.'
                     : 'Submitted for approval — facility details are locked; historical data and site photos can still be updated.';
             } else {
                 lockHint.hidden = false;
@@ -1044,7 +1049,8 @@ function setFacilityReadOnly() {
         adminView || (disableAuditorEntry && !evidenceOnlyEditable);
     document.getElementById('auditSubmissionPanel').hidden = false;
     document.getElementById('historyActionHeader').hidden =
-        adminView || (disableAuditorEntry && !evidenceOnlyEditable);
+        adminView || (disableAuditorEntry && !evidenceOnlyEditable) ||
+        (evidenceOnlyEditable && isApprovedAuditEvidenceAppendOnly(activeRecord));
     const hostelSaveButton = document.querySelector('#hostelNameGroup button');
     if (hostelSaveButton) hostelSaveButton.hidden = adminView || disableAuditorEntry;
     document.getElementById('equipmentSubmitButton').textContent = adminView
