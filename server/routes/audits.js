@@ -459,9 +459,13 @@ router.get('/meter-history', async (req, res, next) => {
                 `SELECT meter_account_number AS "meterAccountNumber",
                         to_char(billing_month, 'YYYY-MM') AS month,
                         consumption_kwh AS kwh,
-                        bill_amount AS cost
+                        bill_amount AS cost,
+                        status
                  FROM meter_monthly_readings
-                 ORDER BY billing_month, meter_account_number`
+                 WHERE status = 'approved'
+                    OR ($1::boolean = false AND updated_by = $2 AND status = 'pending')
+                 ORDER BY billing_month, meter_account_number`,
+                [req.session.user.role === 'admin', req.session.user.id]
             )
         ]);
         res.json({
@@ -498,19 +502,31 @@ router.post('/meter-history', requireAuditor, async (req, res, next) => {
         }
         const result = await pool.query(
             `INSERT INTO meter_monthly_readings
-                (meter_account_number, billing_month, consumption_kwh, bill_amount, updated_by)
-             VALUES ($1, ($2 || '-01')::date, $3, $4, $5)
+                (meter_account_number, billing_month, consumption_kwh, bill_amount, updated_by, status, submitted_at)
+             VALUES ($1, ($2 || '-01')::date, $3, $4, $5, 'pending', now())
              ON CONFLICT (meter_account_number, billing_month) DO UPDATE SET
                 consumption_kwh = EXCLUDED.consumption_kwh,
                 bill_amount = EXCLUDED.bill_amount,
                 updated_by = EXCLUDED.updated_by,
-                updated_at = now()
+                updated_at = now(),
+                submitted_at = now(),
+                status = 'pending',
+                reviewed_at = NULL,
+                reviewed_by = NULL
+             WHERE meter_monthly_readings.status = 'rejected'
+               AND meter_monthly_readings.updated_by = EXCLUDED.updated_by
              RETURNING meter_account_number AS "meterAccountNumber",
                        to_char(billing_month, 'YYYY-MM') AS month,
                        consumption_kwh AS kwh,
-                       bill_amount AS cost`,
+                       bill_amount AS cost,
+                       status`,
             [meterAccountNumber, entry.month, entry.kwh, entry.cost, req.session.user.id]
         );
+        if (!result.rowCount) {
+            return res.status(409).json({
+                error: 'Historical data for this meter/account and billing month has already been submitted.'
+            });
+        }
         const row = result.rows[0];
         res.json({
             reading: { ...row, kwh: Number(row.kwh), cost: Number(row.cost) }
@@ -528,11 +544,71 @@ router.delete('/meter-history/:meterAccountNumber/:month', requireAuditor, async
         const month = monthSchema.parse(req.params.month);
         const result = await pool.query(
             `DELETE FROM meter_monthly_readings
-             WHERE meter_account_number = $1 AND billing_month = ($2 || '-01')::date`,
-            [meterAccountNumber, month]
+             WHERE meter_account_number = $1 AND billing_month = ($2 || '-01')::date
+               AND updated_by = $3 AND status = 'pending'`,
+            [meterAccountNumber, month, req.session.user.id]
         );
-        if (!result.rowCount) return res.status(404).json({ error: 'Meter reading not found.' });
+        if (!result.rowCount) return res.status(404).json({ error: 'Pending meter reading not found.' });
         res.sendStatus(204);
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/admin/meter-history', requireAdmin, async (req, res, next) => {
+    try {
+        const result = await pool.query(
+            `SELECT reading.meter_account_number AS "meterAccountNumber",
+                    to_char(reading.billing_month, 'YYYY-MM') AS month,
+                    reading.consumption_kwh AS kwh,
+                    reading.bill_amount AS cost,
+                    reading.status,
+                    reading.submitted_at AS "submittedAt",
+                    reading.reviewed_at AS "reviewedAt",
+                    submitter.full_name AS "submittedBy",
+                    reviewer.full_name AS "reviewedBy"
+             FROM meter_monthly_readings reading
+             JOIN users submitter ON submitter.id = reading.updated_by
+             LEFT JOIN users reviewer ON reviewer.id = reading.reviewed_by
+             ORDER BY reading.submitted_at DESC, reading.meter_account_number`
+        );
+        res.json({
+            readings: result.rows.map(row => ({
+                ...row,
+                kwh: Number(row.kwh),
+                cost: Number(row.cost)
+            }))
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.patch('/admin/meter-history/:meterAccountNumber/:month', requireAdmin, async (req, res, next) => {
+    const meterSchema = z.string().trim().min(1).max(120);
+    const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+    const actionSchema = z.object({ action: z.enum(['approve', 'reject']) });
+    try {
+        const meterAccountNumber = meterSchema.parse(req.params.meterAccountNumber).toLocaleLowerCase();
+        const month = monthSchema.parse(req.params.month);
+        const { action } = actionSchema.parse(req.body);
+        const result = await pool.query(
+            `UPDATE meter_monthly_readings
+             SET status = $3, reviewed_by = $4, reviewed_at = now(), updated_at = now()
+             WHERE meter_account_number = $1
+               AND billing_month = ($2 || '-01')::date
+               AND status = 'pending'
+             RETURNING meter_account_number AS "meterAccountNumber",
+                       to_char(billing_month, 'YYYY-MM') AS month,
+                       consumption_kwh AS kwh,
+                       bill_amount AS cost,
+                       status,
+                       reviewed_at AS "reviewedAt"`,
+            [meterAccountNumber, month, action === 'approve' ? 'approved' : 'rejected', req.session.user.id]
+        );
+        if (!result.rowCount) return res.status(404).json({ error: 'Pending meter reading not found.' });
+        const row = result.rows[0];
+        res.json({ reading: { ...row, kwh: Number(row.kwh), cost: Number(row.cost) } });
     } catch (error) {
         next(error);
     }

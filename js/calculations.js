@@ -222,7 +222,8 @@ function updateUniversityTrendChart() {
     const historicalByMonth = new Map();
     let currentKwh = 0;
     (Array.isArray(meterHistoryReadings) ? meterHistoryReadings : [])
-        .filter(entry => String(entry.meterAccountNumber || '').trim().toLocaleLowerCase() === selector.value)
+        .filter(entry => entry.status === 'approved' &&
+            String(entry.meterAccountNumber || '').trim().toLocaleLowerCase() === selector.value)
         .forEach(entry => {
             const value = Number(entry.kwh);
             if (!entry.month || !Number.isFinite(value)) return;

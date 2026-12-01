@@ -1,5 +1,6 @@
 let meterHistoryMeters = [];
 let meterHistoryReadings = [];
+let meterHistoryAdminReadings = [];
 
 function normalizedMeterAccountNumber(value) {
     return String(value || '').trim().toLocaleLowerCase();
@@ -61,6 +62,11 @@ async function loadMeterHistory() {
     const result = await apiRequest('/api/meter-history');
     meterHistoryMeters = Array.isArray(result.meters) ? result.meters : [];
     meterHistoryReadings = Array.isArray(result.readings) ? result.readings : [];
+    if (isAdministrator()) {
+        const adminResult = await apiRequest('/api/admin/meter-history');
+        meterHistoryAdminReadings = Array.isArray(adminResult.readings) ? adminResult.readings : [];
+        renderAdminMeterHistoryQueue();
+    }
     ['historyMonth', 'historyKwh', 'historyCost', 'addHistoricalEntryButton'].forEach(id => {
         const control = document.getElementById(id);
         if (control) control.disabled = isAdministrator();
@@ -81,7 +87,7 @@ function renderMeterHistory() {
     if (!meter || !readings.length) {
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.colSpan = 4;
+        cell.colSpan = 5;
         cell.className = 'empty-state';
         cell.textContent = meter ? 'No historical bill data entered for this meter/account.' :
             'Select a meter/account number to view readings.';
@@ -102,15 +108,17 @@ function renderMeterHistory() {
             maximumFractionDigits: 2
         })}`;
         const action = document.createElement('td');
-        if (!isAdministrator()) {
+        const status = document.createElement('td');
+        status.textContent = reading.status === 'pending' ? 'Pending approval' : 'Approved';
+        if (!isAdministrator() && reading.status === 'pending') {
             const remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'btn-delete';
-            remove.textContent = 'Remove';
+            remove.textContent = 'Withdraw';
             remove.addEventListener('click', () => removeMeterHistoryEntry(reading));
             action.appendChild(remove);
         }
-        row.append(month, kwh, cost, action);
+        row.append(month, kwh, cost, status, action);
         body.appendChild(row);
     });
 }
@@ -132,6 +140,14 @@ async function addMeterHistoryEntry() {
         alert('Enter a billing month, non-negative consumption, and non-negative bill amount.');
         return;
     }
+    const alreadySubmitted = meterHistoryReadings.some(reading =>
+        normalizedMeterAccountNumber(reading.meterAccountNumber) === meterAccountNumber &&
+        reading.month === month
+    );
+    if (alreadySubmitted) {
+        alert('Historical data for this meter/account and billing month has already been submitted.');
+        return;
+    }
     const button = document.getElementById('addHistoricalEntryButton');
     button.disabled = true;
     try {
@@ -139,12 +155,7 @@ async function addMeterHistoryEntry() {
             method: 'POST',
             body: JSON.stringify({ meterAccountNumber, month, kwh, cost })
         });
-        const existing = meterHistoryReadings.findIndex(item =>
-            normalizedMeterAccountNumber(item.meterAccountNumber) === meterAccountNumber &&
-            item.month === month
-        );
-        if (existing >= 0) meterHistoryReadings[existing] = reading;
-        else meterHistoryReadings.push(reading);
+        meterHistoryReadings.push(reading);
         document.getElementById('historyMonth').value = '';
         document.getElementById('historyKwh').value = '';
         document.getElementById('historyCost').value = '';
@@ -170,6 +181,86 @@ async function removeMeterHistoryEntry(reading) {
         renderMeterHistory();
         updateUniversityTrendChart();
     } catch (error) {
+        reportApiError(error);
+    }
+}
+
+function renderAdminMeterHistoryQueue() {
+    const queue = document.getElementById('adminMeterHistoryQueue');
+    if (!queue) return;
+    queue.replaceChildren();
+    if (!isAdministrator()) return;
+
+    const readings = meterHistoryAdminReadings.filter(reading =>
+        activeHistoryView === 'pending'
+            ? reading.status === 'pending'
+            : reading.status === 'approved' || reading.status === 'rejected'
+    );
+    if (!readings.length) {
+        const empty = document.createElement('p');
+        empty.className = 'facility-hint';
+        empty.textContent = activeHistoryView === 'pending'
+            ? 'There are no historical readings awaiting approval.'
+            : 'There are no reviewed historical readings.';
+        queue.appendChild(empty);
+        return;
+    }
+
+    readings.forEach(reading => {
+        const card = document.createElement('article');
+        card.className = 'submission-card';
+        const heading = document.createElement('h5');
+        heading.textContent = `${reading.meterAccountNumber} · ${formatBillingMonth(reading.month)} · ${reading.status.toUpperCase()}`;
+        const details = document.createElement('p');
+        details.className = 'facility-hint';
+        const submitted = reading.submittedAt ? new Date(reading.submittedAt).toLocaleString() : 'unknown date';
+        const reviewed = reading.reviewedBy
+            ? ` · Reviewed by ${reading.reviewedBy}${reading.reviewedAt ? ` on ${new Date(reading.reviewedAt).toLocaleString()}` : ''}`
+            : '';
+        details.textContent = `${Number(reading.kwh).toLocaleString('en-US')} kWh · KES ${Number(reading.cost).toLocaleString('en-US', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        })} · Submitted by ${reading.submittedBy} on ${submitted}${reviewed}`;
+        card.append(heading, details);
+        if (reading.status === 'pending') {
+            const actions = document.createElement('div');
+            actions.className = 'action-row';
+            const approve = document.createElement('button');
+            approve.type = 'button';
+            approve.className = 'btn-action';
+            approve.textContent = 'Approve';
+            approve.addEventListener('click', () => reviewMeterHistoryReading(reading, 'approve', approve));
+            const reject = document.createElement('button');
+            reject.type = 'button';
+            reject.className = 'btn-delete';
+            reject.textContent = 'Reject';
+            reject.addEventListener('click', () => reviewMeterHistoryReading(reading, 'reject', reject));
+            actions.append(approve, reject);
+            card.appendChild(actions);
+        }
+        queue.appendChild(card);
+    });
+}
+
+async function reviewMeterHistoryReading(reading, action, button) {
+    if (!isAdministrator()) return;
+    button.disabled = true;
+    try {
+        const result = await apiRequest(
+            `/api/admin/meter-history/${encodeURIComponent(reading.meterAccountNumber)}/${encodeURIComponent(reading.month)}`,
+            { method: 'PATCH', body: JSON.stringify({ action }) }
+        );
+        const index = meterHistoryAdminReadings.findIndex(item =>
+            normalizedMeterAccountNumber(item.meterAccountNumber) ===
+                normalizedMeterAccountNumber(result.reading.meterAccountNumber) &&
+            item.month === result.reading.month
+        );
+        if (index >= 0) meterHistoryAdminReadings[index] = { ...meterHistoryAdminReadings[index], ...result.reading };
+        renderAdminMeterHistoryQueue();
+        await loadMeterHistory();
+        updateUniversityTrendChart();
+    } catch (error) {
+        button.disabled = false;
         reportApiError(error);
     }
 }

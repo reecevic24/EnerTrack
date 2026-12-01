@@ -53,6 +53,8 @@ test('serves the updated frontend, assets, and existing API bridge', async () =>
     assert.match(pageText, /id="seeAdminsButton"/);
     assert.match(pageText, /id="approveAuditsButton"/);
     assert.match(pageText, /id="auditStatusButton"/);
+    assert.match(pageText, /id="adminMeterHistoryPanel"/);
+    assert.match(pageText, /id="approveHistoryButton"/);
     assert.doesNotMatch(pageText, /id="adminFacilityInventory"/);
     assert.match(pageText, /id="adminEquipmentCalculator"/);
     assert.match(pageText, /onclick="beginAuditRecommendations\(\)">Add recommendations/);
@@ -294,7 +296,8 @@ test('historical usage is saved against a meter/account number rather than a fac
                     meterAccountNumber: 'acct-17',
                     month: '2026-10',
                     kwh: 125.5,
-                    cost: 1506
+                    cost: 1506,
+                    status: 'pending'
                 }
             };
         },
@@ -316,6 +319,36 @@ test('historical usage is saved against a meter/account number rather than a fac
     assert.equal(vm.runInContext('meterHistoryReadings.length', vmContext), 1);
     assert.equal(elements.get('historyMonth').value, '');
     assert.equal(elements.get('addHistoricalEntryButton').disabled, false);
+});
+
+test('historical usage rejects duplicate meter/account and billing month before sending', async () => {
+    const response = await fetch(`${baseUrl}/js/meter-history.js`);
+    const elements = new Map([
+        ['historicalMeterSelector', { value: 'acct-17' }],
+        ['historyMonth', { value: '2026-10' }],
+        ['historyKwh', { value: '125.5' }],
+        ['historyCost', { value: '1506' }],
+        ['addHistoricalEntryButton', { disabled: false }]
+    ]);
+    const requests = [];
+    const alerts = [];
+    const context = {
+        document: { getElementById: id => elements.get(id) || null },
+        isAdministrator: () => false,
+        apiRequest: async (...args) => requests.push(args),
+        alert: message => alerts.push(message)
+    };
+    const vmContext = vm.createContext(context);
+    vm.runInContext(await response.text(), vmContext);
+    vm.runInContext(
+        "meterHistoryReadings.push({ meterAccountNumber: 'ACCT-17', month: '2026-10', status: 'pending' })",
+        vmContext
+    );
+
+    await context.addMeterHistoryEntry();
+
+    assert.equal(requests.length, 0);
+    assert.match(alerts[0], /already been submitted/i);
 });
 
 test('facility catalogue uses an empty server response instead of retaining old options', async () => {
@@ -952,7 +985,13 @@ test('leaves anonymous sessions unauthenticated and protects private endpoints',
     assert.equal(session.status, 200);
     assert.deepEqual(await session.json(), { user: null });
 
-    for (const route of ['/api/audits', '/api/dashboard', '/api/admin/audits', '/api/admin/users']) {
+    for (const route of [
+        '/api/audits',
+        '/api/dashboard',
+        '/api/admin/audits',
+        '/api/admin/users',
+        '/api/admin/meter-history'
+    ]) {
         const response = await fetch(`${baseUrl}${route}`);
         assert.equal(response.status, 401, `${route} requires a signed-in session`);
         assert.match((await response.json()).error, /log in/i);
@@ -1017,7 +1056,14 @@ test('accepts a six-character registration password at the validation boundary',
 });
 
 test('facility edit and delete endpoints require authentication and protect submitted facilities', async () => {
-    const [patchResponse, deleteResponse, meterPatchResponse, meterHistoryResponse, meterWriteResponse] = await Promise.all([
+    const [
+        patchResponse,
+        deleteResponse,
+        meterPatchResponse,
+        meterHistoryResponse,
+        meterWriteResponse,
+        historyReviewResponse
+    ] = await Promise.all([
         fetch(`${baseUrl}/api/facilities/Science%20Block`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -1041,6 +1087,11 @@ test('facility edit and delete endpoints require authentication and protect subm
                 kwh: 125,
                 cost: 1500
             })
+        }),
+        fetch(`${baseUrl}/api/admin/meter-history/MTR-001/2026-10`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'approve' })
         })
     ]);
     assert.equal(patchResponse.status, 401);
@@ -1048,6 +1099,7 @@ test('facility edit and delete endpoints require authentication and protect subm
     assert.equal(meterPatchResponse.status, 401);
     assert.equal(meterHistoryResponse.status, 401);
     assert.equal(meterWriteResponse.status, 401);
+    assert.equal(historyReviewResponse.status, 401);
 
     const auditRoutes = fs.readFileSync(require.resolve('../server/routes/audits'), 'utf8');
     assert.match(auditRoutes, /router\.patch\('\/facilities\/:facilityId', requireAuditor/);

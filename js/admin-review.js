@@ -3,12 +3,15 @@ let administratorExists = false;
 let canClaimAdministrator = false;
 let activeAccountView = '';
 let activeAuditView = '';
+let activeHistoryView = '';
 
 function toggleProfileDropdown(section, view) {
     if (section === 'accounts') {
         activeAccountView = activeAccountView === view ? '' : view;
     } else if (section === 'audits') {
         activeAuditView = activeAuditView === view ? '' : view;
+    } else if (section === 'historical') {
+        activeHistoryView = activeHistoryView === view ? '' : view;
     } else {
         return;
     }
@@ -44,6 +47,7 @@ function renderProfiles() {
         !administratorExists && canClaimAdministrator ? 'inline-block' : 'none';
     document.getElementById('adminAccountsPanel').style.display = admin ? 'block' : 'none';
     document.getElementById('adminReviewPanel').style.display = admin ? 'block' : 'none';
+    document.getElementById('adminMeterHistoryPanel').style.display = admin ? 'block' : 'none';
     document.getElementById('mySubmissionPanel').hidden = admin;
     document.getElementById('tabFacilities').hidden = false;
     document.getElementById('tabMeasures').hidden = false;
@@ -61,9 +65,14 @@ function renderProfiles() {
     document.getElementById('seeAdminsButton').setAttribute('aria-expanded', String(activeAccountView === 'admins'));
     const reviewQueuePanel = document.getElementById('adminReviewQueuePanel');
     reviewQueuePanel.hidden = !admin || !activeAuditView;
+    const historyQueuePanel = document.getElementById('adminMeterHistoryQueuePanel');
+    historyQueuePanel.hidden = !admin || !activeHistoryView;
     document.getElementById('approveAuditsButton').setAttribute('aria-expanded', String(activeAuditView === 'pending'));
     document.getElementById('auditStatusButton').setAttribute('aria-expanded', String(activeAuditView === 'status'));
+    document.getElementById('approveHistoryButton').setAttribute('aria-expanded', String(activeHistoryView === 'pending'));
+    document.getElementById('historyStatusButton').setAttribute('aria-expanded', String(activeHistoryView === 'status'));
     renderAccountList();
+    renderAdminMeterHistoryQueue();
 
     const mine = document.getElementById('mySubmissionList');
     mine.innerHTML = '';

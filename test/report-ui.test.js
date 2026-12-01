@@ -184,9 +184,10 @@ test('meter usage trend combines approved facilities assigned to the same meter'
             { id: 'Unmetered Facility', name: 'Unmetered Facility', meterAccountNumber: '' }
         ],
         meterHistoryReadings: [
-            { meterAccountNumber: 'mtr-001', month: '2026-10', kwh: 125 },
-            { meterAccountNumber: 'mtr-001', month: '2026-09', kwh: 80 },
-            { meterAccountNumber: 'mtr-001', month: '2025-09', kwh: 60 }
+            { meterAccountNumber: 'mtr-001', month: '2026-10', kwh: 125, status: 'approved' },
+            { meterAccountNumber: 'mtr-001', month: '2026-09', kwh: 80, status: 'approved' },
+            { meterAccountNumber: 'mtr-001', month: '2025-09', kwh: 60, status: 'approved' },
+            { meterAccountNumber: 'mtr-001', month: '2026-10', kwh: 500, status: 'pending' }
         ],
         sharedSubmissions: [
             {

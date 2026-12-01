@@ -190,12 +190,12 @@
                         <select id="universityTrendMeterSelector" onchange="updateUniversityTrendChart()"></select>
                     </div>
                 </div>
-                <p class="facility-hint">Compare approved historical meter readings with the current equipment estimate.</p>
+                <p class="facility-hint">Compare approved historical meter readings with approved current audit equipment estimates.</p>
                 <div class="chart-box-single"><canvas id="universityTrendChart"></canvas></div>
             </section>
             <section class="card-panel">
                 <h4>📈 Historical energy use and bills</h4>
-                <p class="facility-hint">Record monthly meter or account bills here. A reading belongs to the selected meter/account number and is shared by every facility assigned to it.</p>
+                <p class="facility-hint">Submit monthly meter or account bills for administrator approval. A reading belongs to the selected meter/account number and is shared by every facility assigned to it.</p>
                 <div class="history-entry">
                     <div class="form-group">
                         <label for="historicalMeterSelector">Meter / account number</label>
@@ -208,8 +208,8 @@
                 </div>
                 <div class="table-responsive">
                     <table>
-                        <thead><tr><th>Month</th><th>Consumption (kWh)</th><th>Bill (KES)</th><th>Action</th></tr></thead>
-                        <tbody id="historyBody"><tr><td colspan="4" class="empty-state">Select a meter/account number to view readings.</td></tr></tbody>
+                        <thead><tr><th>Month</th><th>Consumption (kWh)</th><th>Bill (KES)</th><th>Status</th><th>Action</th></tr></thead>
+                        <tbody id="historyBody"><tr><td colspan="5" class="empty-state">Select a meter/account number to view readings.</td></tr></tbody>
                     </table>
                 </div>
             </section>
@@ -542,6 +542,17 @@
                 </div>
                 <div id="adminReviewQueuePanel" class="profile-dropdown-panel" hidden>
                     <div id="adminReviewQueue"></div>
+                </div>
+            </section>
+            <section id="adminMeterHistoryPanel" class="card-panel" style="display: none;">
+                <h4>📈 Administrator: Historical data approval queue</h4>
+                <p class="facility-hint">Review monthly meter bills separately from facility audits. Only approved historical data appears in the application and usage trend.</p>
+                <div class="action-row profile-dropdown-controls">
+                    <button id="approveHistoryButton" class="btn-action" type="button" aria-expanded="false" aria-controls="adminMeterHistoryQueuePanel" onclick="toggleProfileDropdown('historical', 'pending')">Approve historical data</button>
+                    <button id="historyStatusButton" class="btn-action" type="button" aria-expanded="false" aria-controls="adminMeterHistoryQueuePanel" onclick="toggleProfileDropdown('historical', 'status')">Historical data status</button>
+                </div>
+                <div id="adminMeterHistoryQueuePanel" class="profile-dropdown-panel" hidden>
+                    <div id="adminMeterHistoryQueue"></div>
                 </div>
             </section>
         </div>
