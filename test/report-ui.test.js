@@ -227,6 +227,50 @@ test('facility usage trend compares selected facility bills with its current est
     assert.deepEqual(Array.from(chartConfig.data.datasets[1].data), Array(12).fill(60));
 });
 
+test('university consumption follows approved audits and their saved facility rates', () => {
+    const audit = {
+        status: 'approved',
+        facilityId: 'Old Block',
+        tariffRate: 10,
+        emissionFactor: 0.1,
+        inventory: [{ watts: 100, qty: 2, hours: 10 }]
+    };
+    const context = {
+        facilityNames: ['Old Block', 'Deleted Facility', 'Facility Without An Audit'],
+        sharedSubmissions: [
+            audit,
+            {
+                status: 'pending',
+                facilityId: 'Pending Facility',
+                inventory: [{ watts: 1000, qty: 1, hours: 10 }]
+            }
+        ],
+        currentAuditLabel: record => record.facilityId,
+        DEFAULT_TARIFF_RATE: 12,
+        DEFAULT_EMISSION_FACTOR: 0.05
+    };
+    vm.createContext(context);
+    vm.runInContext(fs.readFileSync(path.join(repositoryRoot, 'js/calculations.js'), 'utf8'), context);
+
+    let summary = context.getUniversityEnergySummary();
+    assert.deepEqual(Array.from(summary.summaries, item => item.label), ['Old Block']);
+    assert.equal(summary.summaries[0].kwh, 60);
+    assert.equal(summary.summaries[0].cost, 600);
+    assert.equal(summary.summaries[0].carbon, 6);
+
+    audit.facilityId = 'Renamed Block';
+    summary = context.getUniversityEnergySummary();
+    assert.deepEqual(Array.from(summary.summaries, item => item.label), ['Renamed Block']);
+
+    context.sharedSubmissions = [];
+    summary = context.getUniversityEnergySummary();
+    assert.deepEqual(Array.from(summary.summaries), []);
+    assert.deepEqual(
+        [summary.totals.kwh, summary.totals.cost, summary.totals.carbon],
+        [0, 0, 0]
+    );
+});
+
 test('audit entry offers facility selection and creation alongside the facility trend chart', () => {
     const html = fs.readFileSync(path.join(repositoryRoot, 'index.html'), 'utf8');
 

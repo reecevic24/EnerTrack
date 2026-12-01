@@ -47,18 +47,23 @@ function updateKPIs(kwh, cost, carbon, activeKw, reactiveKvar, kva) {
     document.getElementById('kpiCarbon').textContent = `${carbon.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg CO₂e`;
 }
 
-function getUniversityEnergySummary(tariff, emissionFactor) {
+function getUniversityEnergySummary() {
     const groupedAudits = new Map();
-    facilityNames.forEach(name => {
-        groupedAudits.set(name, { label: name, items: 0, kwh: 0, cost: 0, carbon: 0 });
-    });
     const approvedSubmissions = sharedSubmissions.filter(record => record.status === 'approved');
     approvedSubmissions.forEach(record => {
         const label = record.facilityId === 'Hostels'
             ? 'Hostels'
             : currentAuditLabel(record);
         const items = Array.isArray(record.inventory) ? record.inventory : [];
-        const totals = calculateInventoryTotals(items, tariff, emissionFactor);
+        const recordTariff = Number(record.tariffRate);
+        const recordEmissionFactor = Number(record.emissionFactor);
+        const totals = calculateInventoryTotals(
+            items,
+            Number.isFinite(recordTariff) && recordTariff > 0 ? recordTariff : DEFAULT_TARIFF_RATE,
+            Number.isFinite(recordEmissionFactor) && recordEmissionFactor >= 0
+                ? recordEmissionFactor
+                : DEFAULT_EMISSION_FACTOR
+        );
         const existing = groupedAudits.get(label) || { label, items: 0, kwh: 0, cost: 0, carbon: 0 };
         existing.items += items.length;
         existing.kwh += totals.monthlyKwh;
@@ -77,9 +82,7 @@ function getUniversityEnergySummary(tariff, emissionFactor) {
 }
 
 function updateUniversitySummary() {
-    const tariff = currentTariffRate();
-    const emissionFactor = currentEmissionFactor();
-    const { summaries, totals } = getUniversityEnergySummary(tariff, emissionFactor);
+    const { summaries, totals } = getUniversityEnergySummary();
     const auditedCount = summaries.filter(facility => facility.items > 0).length;
     const format = value => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     document.getElementById('universityKwh').textContent = `${format(totals.kwh)} kWh`;
