@@ -179,6 +179,23 @@
                 </div>
             </section>
             <section class="card-panel">
+                <div class="action-row" style="justify-content: space-between;">
+                    <h4 style="margin: 0;">Meter / Account Facility Breakdown</h4>
+                    <div class="form-group">
+                        <label for="universityMeterBreakdownSelector">Meter / account number</label>
+                        <select id="universityMeterBreakdownSelector" onchange="updateUniversityMeterBreakdown()"></select>
+                    </div>
+                </div>
+                <p class="facility-hint">Facilities assigned to the selected meter and their approved monthly energy totals.</p>
+                <div class="table-responsive">
+                    <table>
+                        <thead><tr><th>Facility</th><th>Equipment Items</th><th>Monthly Energy (kWh)</th><th>Monthly Cost (KES)</th></tr></thead>
+                        <tbody id="universityMeterFacilityBody"><tr><td colspan="4" class="empty-state">Select a meter/account number to view facilities.</td></tr></tbody>
+                        <tfoot id="universityMeterFacilityTotal"></tfoot>
+                    </table>
+                </div>
+            </section>
+            <section class="card-panel">
                 <h4>📊 Monthly Consumption by Facility <span style="color: #04e617;"></span></h4>
                 <div class="chart-box-single"><canvas id="universityChart"></canvas></div>
             </section>

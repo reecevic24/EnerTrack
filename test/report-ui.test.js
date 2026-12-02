@@ -231,6 +231,98 @@ test('meter usage trend combines approved facilities assigned to the same meter'
     assert.deepEqual(Array.from(chartConfig.data.datasets[1].data), Array(12).fill(42));
 });
 
+test('university meter breakdown lists assigned facilities and totals approved usage', () => {
+    const makeContainer = () => ({
+        children: [],
+        replaceChildren(...children) { this.children = children; },
+        appendChild(child) { this.children.push(child); }
+    });
+    const selector = {
+        value: 'mtr-002',
+        disabled: false,
+        ...makeContainer()
+    };
+    const nodes = {
+        universityMeterBreakdownSelector: selector,
+        universityMeterFacilityBody: makeContainer(),
+        universityMeterFacilityTotal: makeContainer()
+    };
+    const context = {
+        document: {
+            getElementById(id) { return nodes[id] || null; },
+            createElement() {
+                return {
+                    children: [],
+                    appendChild(child) { this.children.push(child); }
+                };
+            }
+        },
+        facilityCatalog: [
+            { id: 'Library', name: 'Library', meterAccountNumber: 'MTR-002' },
+            { id: 'Science Block', name: 'Science Block', meterAccountNumber: 'mtr-002' },
+            { id: 'New Facility', name: 'New Facility', meterAccountNumber: 'MTR-002' },
+            { id: 'Other Facility', name: 'Other Facility', meterAccountNumber: 'MTR-003' }
+        ],
+        meterHistoryMeters: [],
+        meterHistoryReadings: [],
+        sharedSubmissions: [
+            {
+                status: 'approved',
+                facilityId: 'Library',
+                tariffRate: 10,
+                emissionFactor: 0.1,
+                inventory: [{ watts: 100, qty: 1, hours: 10 }]
+            },
+            {
+                status: 'approved',
+                facilityId: 'Science Block',
+                tariffRate: 20,
+                emissionFactor: 0.1,
+                inventory: [{ watts: 50, qty: 1, hours: 8 }]
+            },
+            {
+                status: 'pending',
+                facilityId: 'Other Facility',
+                inventory: [{ watts: 1000, qty: 1, hours: 10 }]
+            }
+        ],
+        currentAuditLabel: record => record.facilityId,
+        DEFAULT_TARIFF_RATE: 12,
+        DEFAULT_EMISSION_FACTOR: 0.05,
+        meterAccountOptions() {
+            return [['mtr-002', 'MTR-002'], ['mtr-003', 'MTR-003']];
+        },
+        calculateInventoryTotals(items, tariff, emissionFactor) {
+            return items.reduce((totals, item) => {
+                const monthlyKwh = item.watts * item.qty * item.hours * 30 / 1000;
+                totals.monthlyKwh += monthlyKwh;
+                totals.monthlyCost += monthlyKwh * tariff;
+                totals.monthlyCarbon += monthlyKwh * emissionFactor;
+                return totals;
+            }, { monthlyKwh: 0, monthlyCost: 0, monthlyCarbon: 0 });
+        }
+    };
+    vm.createContext(context);
+    vm.runInContext(fs.readFileSync(path.join(repositoryRoot, 'js/calculations.js'), 'utf8'), context);
+
+    context.updateUniversityMeterBreakdown();
+
+    assert.deepEqual(
+        Array.from(nodes.universityMeterFacilityBody.children, row =>
+            row.children.map(cell => cell.textContent)
+        ),
+        [
+            ['Library', '1', '30.00 kWh', 'KES 300.00'],
+            ['New Facility', '0', '0.00 kWh', 'KES 0.00'],
+            ['Science Block', '1', '12.00 kWh', 'KES 240.00']
+        ]
+    );
+    assert.deepEqual(
+        nodes.universityMeterFacilityTotal.children[0].children.map(cell => cell.textContent),
+        ['Selected meter total', '2', '42.00 kWh', 'KES 540.00']
+    );
+});
+
 test('university consumption follows approved audits and their saved facility rates', () => {
     const audit = {
         status: 'approved',
@@ -282,6 +374,8 @@ test('audit entry offers facility selection and creation alongside the facility 
     assert.match(html, /id="newFacilityNameInput" maxlength="120"/);
     assert.match(html, /onclick="saveNewFacility\(\)">Save facility and continue/);
     assert.match(html, /id="universityTrendMeterSelector"/);
+    assert.match(html, /id="universityMeterBreakdownSelector"/);
+    assert.match(html, /id="universityMeterFacilityTotal"/);
     assert.match(html, /id="historicalMeterSelector"/);
     assert.match(html, /id="facilityMeterAccountNumber"/);
     assert.match(html, /id="universityTrendChart"/);

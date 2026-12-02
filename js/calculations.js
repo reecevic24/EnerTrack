@@ -51,25 +51,14 @@ function getUniversityEnergySummary() {
     const groupedAudits = new Map();
     const approvedSubmissions = sharedSubmissions.filter(record => record.status === 'approved');
     approvedSubmissions.forEach(record => {
-        const label = record.facilityId === 'Hostels'
-            ? 'Hostels'
-            : currentAuditLabel(record);
-        const items = Array.isArray(record.inventory) ? record.inventory : [];
-        const recordTariff = Number(record.tariffRate);
-        const recordEmissionFactor = Number(record.emissionFactor);
-        const totals = calculateInventoryTotals(
-            items,
-            Number.isFinite(recordTariff) && recordTariff > 0 ? recordTariff : DEFAULT_TARIFF_RATE,
-            Number.isFinite(recordEmissionFactor) && recordEmissionFactor >= 0
-                ? recordEmissionFactor
-                : DEFAULT_EMISSION_FACTOR
-        );
-        const existing = groupedAudits.get(label) || { label, items: 0, kwh: 0, cost: 0, carbon: 0 };
-        existing.items += items.length;
-        existing.kwh += totals.monthlyKwh;
-        existing.cost += totals.monthlyCost;
-        existing.carbon += totals.monthlyCarbon;
-        groupedAudits.set(label, existing);
+        const summary = getUniversityAuditConsumption(record);
+        const existing = groupedAudits.get(summary.label) ||
+            { label: summary.label, items: 0, kwh: 0, cost: 0, carbon: 0 };
+        existing.items += summary.items;
+        existing.kwh += summary.kwh;
+        existing.cost += summary.cost;
+        existing.carbon += summary.carbon;
+        groupedAudits.set(summary.label, existing);
     });
 
     const summaries = Array.from(groupedAudits.values()).sort((a, b) => a.label.localeCompare(b.label));
@@ -79,6 +68,155 @@ function getUniversityEnergySummary() {
         carbon: sum.carbon + facility.carbon
     }), { kwh: 0, cost: 0, carbon: 0 });
     return { summaries, totals };
+}
+
+function getUniversityAuditConsumption(record) {
+    const label = record.facilityId === 'Hostels' ? 'Hostels' : currentAuditLabel(record);
+    const items = Array.isArray(record.inventory) ? record.inventory : [];
+    const recordTariff = Number(record.tariffRate);
+    const recordEmissionFactor = Number(record.emissionFactor);
+    const totals = calculateInventoryTotals(
+        items,
+        Number.isFinite(recordTariff) && recordTariff > 0 ? recordTariff : DEFAULT_TARIFF_RATE,
+        Number.isFinite(recordEmissionFactor) && recordEmissionFactor >= 0
+            ? recordEmissionFactor
+            : DEFAULT_EMISSION_FACTOR
+    );
+    return {
+        label,
+        items: items.length,
+        kwh: totals.monthlyKwh,
+        cost: totals.monthlyCost,
+        carbon: totals.monthlyCarbon
+    };
+}
+
+function getUniversityMeterBreakdownSummary(meterAccountNumber) {
+    const meterKey = String(meterAccountNumber || '').trim().toLocaleLowerCase();
+    if (!meterKey) {
+        return {
+            summaries: [],
+            totals: { items: 0, kwh: 0, cost: 0, carbon: 0 }
+        };
+    }
+    const summariesByLabel = new Map();
+    const assignedAudits = new Set();
+    const approvedAudits = sharedSubmissions.filter(record => record.status === 'approved');
+    const facilities = (Array.isArray(facilityCatalog) ? facilityCatalog : [])
+        .filter(facility => String(facility.meterAccountNumber || '').trim().toLocaleLowerCase() === meterKey);
+
+    facilities.forEach(facility => {
+        const facilityKeys = [facility.id, facility.name]
+            .filter(value => value !== undefined && value !== null && String(value).trim())
+            .map(value => String(value).trim().toLocaleLowerCase());
+        const facilityAudits = approvedAudits.filter(record =>
+            !assignedAudits.has(record) &&
+            facilityKeys.includes(String(record.facilityId || '').trim().toLocaleLowerCase())
+        );
+        if (!facilityAudits.length) {
+            const label = String(facility.name || facility.id || '').trim();
+            if (label && !summariesByLabel.has(label)) {
+                summariesByLabel.set(label, { label, items: 0, kwh: 0, cost: 0, carbon: 0 });
+            }
+            return;
+        }
+
+        facilityAudits.forEach(record => {
+            assignedAudits.add(record);
+            const summary = getUniversityAuditConsumption(record);
+            const existing = summariesByLabel.get(summary.label) ||
+                { label: summary.label, items: 0, kwh: 0, cost: 0, carbon: 0 };
+            existing.items += summary.items;
+            existing.kwh += summary.kwh;
+            existing.cost += summary.cost;
+            existing.carbon += summary.carbon;
+            summariesByLabel.set(summary.label, existing);
+        });
+    });
+
+    const summaries = Array.from(summariesByLabel.values()).sort((a, b) => a.label.localeCompare(b.label));
+    const totals = summaries.reduce((sum, facility) => ({
+        items: sum.items + facility.items,
+        kwh: sum.kwh + facility.kwh,
+        cost: sum.cost + facility.cost,
+        carbon: sum.carbon + facility.carbon
+    }), { items: 0, kwh: 0, cost: 0, carbon: 0 });
+    return { summaries, totals };
+}
+
+function updateUniversityMeterBreakdown() {
+    const selector = document.getElementById('universityMeterBreakdownSelector');
+    const tbody = document.getElementById('universityMeterFacilityBody');
+    const tfoot = document.getElementById('universityMeterFacilityTotal');
+    if (!selector || !tbody || !tfoot) return;
+
+    const previousSelection = selector.value;
+    const meters = meterAccountOptions();
+    selector.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = meters.length
+        ? 'Select a meter/account number...'
+        : 'No meter/account numbers configured';
+    selector.appendChild(placeholder);
+    meters.forEach(([key, label]) => {
+        const option = document.createElement('option');
+        option.value = key;
+        option.textContent = label;
+        selector.appendChild(option);
+    });
+    selector.disabled = meters.length === 0;
+    selector.value = meters.some(([key]) => key === previousSelection)
+        ? previousSelection
+        : (meters[0] ? meters[0][0] : '');
+
+    const format = value => value.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    });
+    const summary = getUniversityMeterBreakdownSummary(selector.value);
+    tbody.replaceChildren();
+    if (!summary.summaries.length) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 4;
+        cell.className = 'empty-state';
+        cell.textContent = selector.value
+            ? 'No facilities are associated with this meter/account number.'
+            : 'Select a meter/account number to view facilities.';
+        row.appendChild(cell);
+        tbody.appendChild(row);
+    } else {
+        summary.summaries.forEach(facility => {
+            const row = document.createElement('tr');
+            [
+                facility.label,
+                String(facility.items),
+                `${format(facility.kwh)} kWh`,
+                `KES ${format(facility.cost)}`
+            ].forEach(value => {
+                const cell = document.createElement('td');
+                cell.textContent = value;
+                row.appendChild(cell);
+            });
+            tbody.appendChild(row);
+        });
+    }
+
+    tfoot.replaceChildren();
+    const totalRow = document.createElement('tr');
+    [
+        'Selected meter total',
+        String(summary.totals.items),
+        `${format(summary.totals.kwh)} kWh`,
+        `KES ${format(summary.totals.cost)}`
+    ].forEach(value => {
+        const cell = document.createElement('th');
+        cell.scope = 'row';
+        cell.textContent = value;
+        totalRow.appendChild(cell);
+    });
+    tfoot.appendChild(totalRow);
 }
 
 function updateUniversitySummary() {
@@ -152,6 +290,7 @@ function updateUniversitySummary() {
         showChartUnavailable(canvas);
     }
     updateUniversityTrendChart();
+    updateUniversityMeterBreakdown();
 }
 
 function updateUniversityTrendChart() {

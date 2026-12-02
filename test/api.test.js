@@ -739,7 +739,8 @@ test('shows only the count of audited facilities on the dashboard', async () => 
         document: {
             getElementById(id) {
                 if (id === 'universityChart' || id === 'universityTrendMeterSelector' ||
-                    id === 'universityTrendChart') return null;
+                    id === 'universityTrendChart' || id === 'universityMeterBreakdownSelector' ||
+                    id === 'universityMeterFacilityBody' || id === 'universityMeterFacilityTotal') return null;
                 if (!elements.has(id)) {
                     elements.set(id, id === 'dashboardFacilityCount'
                         ? { textContent: '', closest: () => ({ hidden: false }) }

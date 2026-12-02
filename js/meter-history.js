@@ -55,6 +55,7 @@ function refreshMeterAccountSelectors() {
     populateMeterAccountSelector(trend, trendSelection);
     populateMeterAccountSelector(history, historySelection);
     updateUniversityTrendChart();
+    updateUniversityMeterBreakdown();
     renderMeterHistory();
 }
 
