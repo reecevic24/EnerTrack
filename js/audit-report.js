@@ -91,7 +91,7 @@ function generateAuditReport() {
     updateUniversitySummary();
     updateCharts();
     const format = value => Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const campus = getUniversityEnergySummary(tariff, emissionFactor);
+    const campus = getUniversityEnergySummary();
     const reportGeneratedAt = new Date().toLocaleString();
     const facilityName = currentAuditLabel(record);
     const facilityDetails = [
@@ -269,7 +269,7 @@ function generateEmptyAuditReport(record) {
 }
 
 function generateAllFacilitiesReport() {
-    const { totals } = getUniversityEnergySummary(currentTariffRate(), currentEmissionFactor());
+    const { totals } = getUniversityEnergySummary();
     const format = value => Number(value).toLocaleString('en-US', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
@@ -344,7 +344,7 @@ function generateHostelsAggregateReport() {
         }
     }
 
-    const tariff = parseFloat(document.getElementById('tariffRate').value) || 12;
+    const tariff = parseFloat(document.getElementById('tariffRate').value) || DEFAULT_TARIFF_RATE;
     const emissionFactor = parseFloat(document.getElementById('emissionFactor').value) || 0.05;
     const format = value => Number(value).toLocaleString('en-US', {
         minimumFractionDigits: 2,

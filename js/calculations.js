@@ -47,11 +47,11 @@ function updateKPIs(kwh, cost, carbon, activeKw, reactiveKvar, kva) {
     document.getElementById('kpiCarbon').textContent = `${carbon.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg CO₂e`;
 }
 
-function getUniversityEnergySummary() {
+function getUniversityEnergySummary(tariffRate = DEFAULT_TARIFF_RATE) {
     const groupedAudits = new Map();
     const approvedSubmissions = sharedSubmissions.filter(record => record.status === 'approved');
     approvedSubmissions.forEach(record => {
-        const summary = getUniversityAuditConsumption(record);
+        const summary = getUniversityAuditConsumption(record, tariffRate);
         const existing = groupedAudits.get(summary.label) ||
             { label: summary.label, items: 0, kwh: 0, cost: 0, carbon: 0 };
         existing.items += summary.items;
@@ -70,14 +70,16 @@ function getUniversityEnergySummary() {
     return { summaries, totals };
 }
 
-function getUniversityAuditConsumption(record) {
+function getUniversityAuditConsumption(record, tariffRate) {
     const label = record.facilityId === 'Hostels' ? 'Hostels' : currentAuditLabel(record);
     const items = Array.isArray(record.inventory) ? record.inventory : [];
     const recordTariff = Number(record.tariffRate);
     const recordEmissionFactor = Number(record.emissionFactor);
     const totals = calculateInventoryTotals(
         items,
-        Number.isFinite(recordTariff) && recordTariff > 0 ? recordTariff : DEFAULT_TARIFF_RATE,
+        Number.isFinite(tariffRate) && tariffRate > 0
+            ? tariffRate
+            : (Number.isFinite(recordTariff) && recordTariff > 0 ? recordTariff : DEFAULT_TARIFF_RATE),
         Number.isFinite(recordEmissionFactor) && recordEmissionFactor >= 0
             ? recordEmissionFactor
             : DEFAULT_EMISSION_FACTOR
@@ -123,7 +125,7 @@ function getUniversityMeterBreakdownSummary(meterAccountNumber) {
 
         facilityAudits.forEach(record => {
             assignedAudits.add(record);
-            const summary = getUniversityAuditConsumption(record);
+            const summary = getUniversityAuditConsumption(record, DEFAULT_TARIFF_RATE);
             const existing = summariesByLabel.get(summary.label) ||
                 { label: summary.label, items: 0, kwh: 0, cost: 0, carbon: 0 };
             existing.items += summary.items;

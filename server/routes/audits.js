@@ -67,7 +67,7 @@ const auditSchema = z.object({
     photos: photoSchema,
     findings: z.string().max(10000).optional(),
     recommendations: z.array(z.string().trim().min(1).max(10000)).max(100).optional(),
-    tariffRate: z.number().nonnegative().max(100000).optional().default(12),
+    tariffRate: z.number().nonnegative().max(100000).optional().default(25),
     emissionFactor: z.number().nonnegative().max(1000).optional().default(0.05),
     report: z.string().max(200000).optional().default(''),
     reportReference: z.string().max(100).optional().default('')

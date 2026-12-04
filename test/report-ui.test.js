@@ -287,7 +287,7 @@ test('university meter breakdown lists assigned facilities and totals approved u
             }
         ],
         currentAuditLabel: record => record.facilityId,
-        DEFAULT_TARIFF_RATE: 12,
+        DEFAULT_TARIFF_RATE: 25,
         DEFAULT_EMISSION_FACTOR: 0.05,
         meterAccountOptions() {
             return [['mtr-002', 'MTR-002'], ['mtr-003', 'MTR-003']];
@@ -312,18 +312,18 @@ test('university meter breakdown lists assigned facilities and totals approved u
             row.children.map(cell => cell.textContent)
         ),
         [
-            ['Library', '1', '30.00 kWh', 'KES 300.00'],
+            ['Library', '1', '30.00 kWh', 'KES 750.00'],
             ['New Facility', '0', '0.00 kWh', 'KES 0.00'],
-            ['Science Block', '1', '12.00 kWh', 'KES 240.00']
+            ['Science Block', '1', '12.00 kWh', 'KES 300.00']
         ]
     );
     assert.deepEqual(
         nodes.universityMeterFacilityTotal.children[0].children.map(cell => cell.textContent),
-        ['Selected meter total', '2', '42.00 kWh', 'KES 540.00']
+        ['Selected meter total', '2', '42.00 kWh', 'KES 1,050.00']
     );
 });
 
-test('university consumption follows approved audits and their saved facility rates', () => {
+test('university consumption applies the standard tariff to approved audits', () => {
     const audit = {
         status: 'approved',
         facilityId: 'Old Block',
@@ -342,7 +342,7 @@ test('university consumption follows approved audits and their saved facility ra
             }
         ],
         currentAuditLabel: record => record.facilityId,
-        DEFAULT_TARIFF_RATE: 12,
+        DEFAULT_TARIFF_RATE: 25,
         DEFAULT_EMISSION_FACTOR: 0.05
     };
     vm.createContext(context);
@@ -351,7 +351,7 @@ test('university consumption follows approved audits and their saved facility ra
     let summary = context.getUniversityEnergySummary();
     assert.deepEqual(Array.from(summary.summaries, item => item.label), ['Old Block']);
     assert.equal(summary.summaries[0].kwh, 60);
-    assert.equal(summary.summaries[0].cost, 600);
+    assert.equal(summary.summaries[0].cost, 1500);
     assert.equal(summary.summaries[0].carbon, 6);
 
     audit.facilityId = 'Renamed Block';
@@ -379,6 +379,9 @@ test('audit entry offers facility selection and creation alongside the facility 
     assert.match(html, /id="historicalMeterSelector"/);
     assert.match(html, /id="facilityMeterAccountNumber"/);
     assert.match(html, /id="universityTrendChart"/);
+    assert.match(html, /Consumption by Facility<\/h4>/);
+    assert.doesNotMatch(html, /Sub-Meters/);
+    assert.match(html, /id="tariffRate" value="25\.00"/);
 });
 
 test('university breakdown print header shows the print date instead of the auditor name', async () => {

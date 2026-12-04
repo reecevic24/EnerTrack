@@ -48,7 +48,7 @@ CREATE TABLE audits (
     audit_purpose text NOT NULL DEFAULT '',
     background text NOT NULL DEFAULT '',
     scope text NOT NULL DEFAULT '',
-    tariff_rate numeric(12, 4) NOT NULL DEFAULT 12 CHECK (tariff_rate >= 0),
+    tariff_rate numeric(12, 4) NOT NULL DEFAULT 25 CHECK (tariff_rate >= 0),
     emission_factor numeric(12, 6) NOT NULL DEFAULT 0.05 CHECK (emission_factor >= 0),
     report_reference text,
     report_text text NOT NULL DEFAULT '',

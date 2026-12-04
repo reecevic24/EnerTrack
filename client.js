@@ -97,7 +97,7 @@
             })),
             findings: record.findings || '',
             recommendations: Array.isArray(record.recommendations) ? record.recommendations : [],
-            tariffRate: Number.isFinite(tariffRate) ? tariffRate : 12,
+            tariffRate: Number.isFinite(tariffRate) ? tariffRate : 25,
             emissionFactor: Number.isFinite(emissionFactor) ? emissionFactor : 0.05,
             report: record.report || '',
             reportReference: record.reportReference || ''
@@ -176,7 +176,7 @@
             recommendations: Array.isArray(audit.recommendations) ? audit.recommendations : [],
             report: audit.report || '',
             reportGeneratedAt: audit.reportGeneratedAt || '',
-            tariffRate: Number(audit.tariffRate) || 12,
+            tariffRate: Number(audit.tariffRate) || 25,
             emissionFactor: Number(audit.emissionFactor) || 0.05
         };
     }
@@ -793,7 +793,9 @@
         const record = getCurrentAudit(false);
         const deleteButton = document.getElementById('deleteAuditButton');
         if (deleteButton) deleteButton.hidden = !record || !record.id;
-        document.getElementById('tariffRate').value = record && Number.isFinite(Number(record.tariffRate)) ? record.tariffRate : 12;
+        document.getElementById('tariffRate').value = record && Number.isFinite(Number(record.tariffRate))
+            ? record.tariffRate
+            : DEFAULT_TARIFF_RATE;
         document.getElementById('emissionFactor').value = record && Number.isFinite(Number(record.emissionFactor)) ? record.emissionFactor : 0.05;
         calculateAll();
     };

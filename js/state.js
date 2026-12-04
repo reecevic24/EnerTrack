@@ -22,7 +22,7 @@ let historicalData = [];
 let auditPhotos = [];
 let auditsRevision = null;
 let sessionExpiryNotified = false;
-const DEFAULT_TARIFF_RATE = 12;
+const DEFAULT_TARIFF_RATE = 25;
 const DEFAULT_EMISSION_FACTOR = 0.05;
 
 // Facility options are loaded from /api/facilities after login.

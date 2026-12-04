@@ -726,6 +726,7 @@ test('shows only the count of audited facilities on the dashboard', async () => 
         currentUser: { role: 'admin' },
         universityChartInstance: null,
         universityTrendChartInstance: null,
+        DEFAULT_TARIFF_RATE: 25,
         sharedSubmissions: [{
             status: 'approved',
             facilityId: 'Library',

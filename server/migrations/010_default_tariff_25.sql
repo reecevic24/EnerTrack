@@ -1,0 +1,2 @@
+ALTER TABLE audits
+    ALTER COLUMN tariff_rate SET DEFAULT 25;
