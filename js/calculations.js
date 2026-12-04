@@ -230,9 +230,11 @@ function updateUniversitySummary() {
     document.getElementById('universityCarbon').textContent = `${format(totals.carbon)} kg CO₂e`;
     document.getElementById('dashboardUniversityKwh').textContent = `${format(totals.kwh)} kWh`;
     document.getElementById('dashboardUniversityCost').textContent = `KES ${format(totals.cost)}`;
-    document.getElementById('dashboardFacilityCount').textContent = String(auditedCount);
-    document.getElementById('dashboardFacilityCount').closest('.box').hidden =
-        !!currentUser && currentUser.role !== 'admin';
+    const dashboardFacilityCount = document.getElementById('dashboardFacilityCount');
+    dashboardFacilityCount.closest('.box').hidden = false;
+    if (!currentUser || currentUser.role === 'admin') {
+        dashboardFacilityCount.textContent = String(auditedCount);
+    }
     const dashboardAuditCountLabel = document.getElementById('dashboardAuditCountLabel');
     if (dashboardAuditCountLabel) {
         dashboardAuditCountLabel.textContent =
@@ -430,14 +432,20 @@ function updateUniversityTrendChart() {
 
 async function loadPersonalDashboard() {
     if (!currentUser) return;
-    if (!document.getElementById('dashboardAuditCount')) return;
+    const facilityCount = document.getElementById('dashboardFacilityCount');
+    const auditCount = document.getElementById('dashboardAuditCount');
+    if (!facilityCount && !auditCount) return;
     try {
-        const { personal } = await apiRequest('/api/dashboard');
+        const { personal, totals } = await apiRequest('/api/dashboard');
+        if (facilityCount) {
+            facilityCount.textContent = String(totals.facilitiesAudited);
+        }
+        if (!auditCount) return;
         const submittedAuditCount = sharedSubmissions.filter(item =>
             normalizeEmail(item.auditorEmail) === normalizeEmail(currentUser.email) &&
             item.status !== 'draft'
         ).length;
-        document.getElementById('dashboardAuditCount').textContent =
+        auditCount.textContent =
             String(isAdministrator() ? personal.totals.auditCount : submittedAuditCount);
 
         const recentContainer = document.getElementById('dashboardRecentAudits');

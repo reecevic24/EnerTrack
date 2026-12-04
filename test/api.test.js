@@ -719,7 +719,7 @@ test('allows evidence additions to pending and approved audits while keeping app
     assert.equal(context.isSubmittedAuditEvidenceEditable({ status: 'pending' }), false);
 });
 
-test('shows only the count of audited facilities on the dashboard', async () => {
+test('shows the audited facility count to auditors', async () => {
     const response = await fetch(`${baseUrl}/js/calculations.js`);
     const elements = new Map();
     const context = {
@@ -744,7 +744,7 @@ test('shows only the count of audited facilities on the dashboard', async () => 
                     id === 'universityMeterFacilityBody' || id === 'universityMeterFacilityTotal') return null;
                 if (!elements.has(id)) {
                     elements.set(id, id === 'dashboardFacilityCount'
-                        ? { textContent: '', closest: () => ({ hidden: false }) }
+                        ? { textContent: '', box: { hidden: true }, closest() { return this.box; } }
                         : { textContent: '', innerHTML: '', appendChild() {} });
                 }
                 return elements.get(id);
@@ -757,6 +757,9 @@ test('shows only the count of audited facilities on the dashboard', async () => 
     context.updateUniversitySummary();
 
     assert.equal(elements.get('dashboardFacilityCount').textContent, '1');
+    context.currentUser = { role: 'auditor' };
+    context.updateUniversitySummary();
+    assert.equal(elements.get('dashboardFacilityCount').box.hidden, false);
 });
 
 test('skips submitted audits during background saves without blocking drafts', async () => {
@@ -909,6 +912,7 @@ test('shows auditors only their own submitted audits on the dashboard', async ()
         ],
         normalizeEmail: email => String(email || '').trim().toLowerCase(),
         apiRequest: async () => ({
+            totals: { facilitiesAudited: 5 },
             personal: { totals: { auditCount: 99 }, recentAudits: [], reports: [] }
         }),
         document: {
@@ -923,6 +927,7 @@ test('shows auditors only their own submitted audits on the dashboard', async ()
     vm.runInNewContext(await response.text(), context);
     await context.loadPersonalDashboard();
     assert.equal(elements.get('dashboardAuditCount').textContent, '2');
+    assert.equal(elements.get('dashboardFacilityCount').textContent, '5');
 });
 
 test('skips personal dashboard loading when its widgets are removed', async () => {
